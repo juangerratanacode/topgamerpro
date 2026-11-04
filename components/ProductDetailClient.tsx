@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -10,6 +10,7 @@ import { useCurrency } from "@/lib/currencyStore";
 import { getPaypalDisplayPrice } from "@/lib/pricing";
 import { getVariationFields } from "@/lib/productUtils";
 import { validateGameFields } from "@/lib/validation";
+import { trackAddToCart, trackViewContent } from "@/lib/fbq";
 import GameSpecialNotice from "./GameSpecialNotice";
 import PackageIconDisplay from "./PackageIconDisplay";
 import PasswordInput from "./PasswordInput";
@@ -51,6 +52,11 @@ export default function ProductDetailClient({ product }: { product: Product }) {
   const activeFields = getVariationFields(product, selectedVariation.id);
   const fieldsWithHelp = activeFields.filter((f) => f.helpText);
   const { average, count } = useReviewStats(product.slug);
+
+  useEffect(() => {
+    trackViewContent({ contentName: product.name, contentIds: [product.slug] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.slug]);
 
   // En modo PayPal, el precio real es el que se cargó a mano en el admin
   // para este paquete (o la fórmula de respaldo si no se cargó ninguno) —
@@ -105,6 +111,12 @@ export default function ProductDetailClient({ product }: { product: Product }) {
       reloadlyProductId: selectedVariation.reloadlyProductId ?? null,
       icon: selectedVariation.icon,
       iconImageUrl: selectedVariation.iconImageUrl,
+    });
+
+    trackAddToCart({
+      contentName: product.name,
+      contentIds: [product.slug],
+      value: selectedVariation.priceUsd * quantity,
     });
 
     router.push("/carrito");

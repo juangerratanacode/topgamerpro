@@ -5,6 +5,13 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { WHATSAPP_NUMBER } from "@/lib/constants";
 import { useCart } from "@/lib/cartStore";
+import { trackPurchase } from "@/lib/fbq";
+
+// Prefijo de la clave en localStorage que marca un pedido como "ya
+// contado" para Meta Pixel — así, si el cliente recarga esta pantalla (o
+// la cierra y la vuelve a abrir desde el historial), el Purchase no se
+// vuelve a disparar y no infla las métricas con compras duplicadas.
+const PURCHASE_FIRED_KEY_PREFIX = "tgp_fb_purchase_fired_";
 
 // Cuánto se espera antes de intentar abrir WhatsApp solo, para que el
 // cliente alcance a leer el resumen del pedido antes de que la pantalla
@@ -18,6 +25,8 @@ function PedidoConfirmadoContent() {
   const waUrl = params.get("wa");
   const nombre = params.get("nombre") ?? "";
   const total = params.get("total") ?? "";
+  const valueUsd = Number(params.get("valueUsd") ?? "0");
+  const purchaseItems = params.get("items") ?? "";
   const cleanPhone = WHATSAPP_NUMBER.replace("+", "");
   const finalWaUrl = waUrl ?? `https://wa.me/${cleanPhone}`;
 
@@ -34,6 +43,27 @@ function PedidoConfirmadoContent() {
   // página de checkout, dando sensación de error o pérdida de datos.
   useEffect(() => {
     if (orderId) clearCart();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId]);
+
+  // Purchase — una sola vez por pedido. Sin esto, recargar esta pantalla
+  // (o volver a abrirla desde el historial del navegador) dispararía el
+  // evento de nuevo con el mismo orderId, contando la misma venta varias
+  // veces en Meta.
+  useEffect(() => {
+    if (!orderId) return;
+    const storageKey = PURCHASE_FIRED_KEY_PREFIX + orderId;
+    try {
+      if (localStorage.getItem(storageKey)) return;
+      localStorage.setItem(storageKey, "1");
+    } catch {
+      // localStorage bloqueado (modo incógnito estricto, etc.) — sin
+      // forma de deduplicar, se dispara igual en vez de perder el evento.
+    }
+    trackPurchase({
+      value: valueUsd,
+      contentIds: purchaseItems ? purchaseItems.split(",") : [],
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
 

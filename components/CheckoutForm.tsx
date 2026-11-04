@@ -10,6 +10,7 @@ import { useStorefrontProducts } from "@/lib/adminStore";
 import { validatePaymentReference } from "@/lib/validation";
 import { buildWhatsAppMessage, buildWhatsAppUrl } from "@/lib/whatsapp";
 import { fileToCompressedDataUrl } from "@/lib/image";
+import { trackInitiateCheckout } from "@/lib/fbq";
 import { useCurrency, CURRENCY_META as CURRENCY_DISPLAY_META } from "@/lib/currencyStore";
 import { useAuth } from "@/lib/authStore";
 import { useAccountOrders } from "@/lib/useAccountOrders";
@@ -54,6 +55,23 @@ export default function CheckoutForm() {
   const { user, session } = useAuth();
   const { points: pointsAvailable } = useAccountOrders();
   const router = useRouter();
+
+  // InitiateCheckout — una sola vez por entrada a /checkout. El carrito se
+  // hidrata desde localStorage en un efecto de CartProvider que puede
+  // correr después de este (los efectos de hijos corren antes que los de
+  // ancestros), así que acá no alcanza con "disparar al montar": hay que
+  // esperar a que items deje de estar vacío. El guard con ref evita que
+  // se repita si el carrito cambia después (ej. el cliente quita un ítem).
+  const initiateCheckoutFiredRef = useRef(false);
+  useEffect(() => {
+    if (initiateCheckoutFiredRef.current || items.length === 0) return;
+    initiateCheckoutFiredRef.current = true;
+    trackInitiateCheckout({
+      value: items.reduce((sum, i) => sum + i.unitPriceUsd * i.quantity, 0),
+      contentIds: items.map((i) => i.productSlug),
+      numItems: items.reduce((sum, i) => sum + i.quantity, 0),
+    });
+  }, [items]);
 
   const [usePoints, setUsePoints] = useState(false);
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
@@ -333,10 +351,17 @@ export default function CheckoutForm() {
       // WhatsApp fallaba, el carrito ya se había perdido y no había forma
       // de reintentar. Ahora se navega primero, con los datos del pedido
       // ya armados, y esa pantalla es la que decide cuándo vaciarlo.
+      // valueUsd/items van aparte de "total" (que es el monto YA
+      // formateado para mostrar, en la moneda elegida) — el evento
+      // Purchase de Meta Pixel necesita un número limpio en USD, no un
+      // string con símbolo de moneda ni separadores de miles.
+      const purchaseContentIds = [...new Set(items.map((i) => i.productSlug))];
       router.push(
         `/pedido-confirmado?orderId=${orderId}&wa=${encodeURIComponent(waUrl)}&nombre=${encodeURIComponent(
           `${customer.firstName} ${customer.lastName}`
-        )}&total=${encodeURIComponent(formattedTotal)}`
+        )}&total=${encodeURIComponent(formattedTotal)}&valueUsd=${total}&items=${encodeURIComponent(
+          purchaseContentIds.join(",")
+        )}`
       );
     } catch (err) {
       // Falla de red real (sin conexión, DNS, etc.) — no un simple !res.ok,
