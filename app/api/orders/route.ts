@@ -8,6 +8,7 @@ import { updateOrderStatus } from "@/lib/orderStatus";
 import { getNetPointsBalance, maxRedeemablePoints, pointsToUsd, POINTS_REDEMPTION_STEP } from "@/lib/loyalty";
 import { getCartTotalForMethod } from "@/lib/pricing";
 import { verifyTurnstileToken } from "@/lib/verifyTurnstile";
+import { unverifiedOrderLimitExceeded } from "@/lib/unverifiedOrderLimit";
 import type { CartItem, CustomerInfo, Currency, PaymentMethodId } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -112,6 +113,26 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
   const authHeader = req.headers.get("authorization");
   const authToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
 
+  const remoteIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+
+  // Un invitado cuya verificación de Cloudflare nunca cargó puede pedir igual
+  // (no se pierde la venta), pero con límite de pedidos. Va ANTES de subir
+  // el comprobante para que un bot frenado no llene el Storage.
+  const unverifiedGuest = !authToken && !body.turnstileToken;
+  if (unverifiedGuest && process.env.TURNSTILE_SECRET_KEY) {
+    const limited = await unverifiedOrderLimitExceeded(supabaseAdmin, {
+      ip: remoteIp,
+      email: customer.email,
+      phone: customer.phone,
+    });
+    if (limited) {
+      return NextResponse.json(
+        { error: "Recibimos varios pedidos seguidos. Espera unos minutos e intenta de nuevo." },
+        { status: 429 }
+      );
+    }
+  }
+
   const [variationsResult, userResult, receiptResult] = await Promise.all([
     supabaseAdmin
       .from("product_variations")
@@ -173,9 +194,9 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
 
   // Anti-abuso: a un cliente con sesión no se le vuelve a pedir Turnstile
   // (ya lo resolvió una vez al crear la cuenta) — solo a invitados, que son
-  // los que podrían spamear /api/orders sin fricción alguna.
-  if (!userId && process.env.TURNSTILE_SECRET_KEY) {
-    const remoteIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+  // los que podrían spamear /api/orders sin fricción alguna. Los que vienen
+  // sin token ya pasaron por el límite de más arriba.
+  if (!userId && !unverifiedGuest && process.env.TURNSTILE_SECRET_KEY) {
     const verification = await verifyTurnstileToken(body.turnstileToken, remoteIp);
     if (!verification.success) {
       return NextResponse.json({ error: verification.error }, { status: 400 });

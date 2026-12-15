@@ -8,6 +8,9 @@ const CLOUDFLARE_ORIGIN = "https://challenges.cloudflare.com";
 // señal reinicia la cuenta, así que una conexión lenta que avanza no se corta.
 const STALL_TIMEOUT_MS = 12000;
 const MAX_AUTO_RETRIES = 2;
+// Con onGiveUp: espera total antes de dejar seguir sin verificación. No la
+// reinician ni los reintentos ni las señales de Cloudflare.
+const GIVE_UP_MS = 15000;
 
 export interface TurnstileWidgetHandle {
   reset: () => void;
@@ -17,6 +20,9 @@ interface Props {
   siteKey: string;
   onTokenChange: (token: string | null) => void;
   size?: "normal" | "flexible";
+  // Si se pasa, la verificación es opcional: cuando no se logra a tiempo se
+  // avisa al padre para que deje continuar sin token.
+  onGiveUp?: () => void;
 }
 
 // Envuelve el widget de Cloudflare para que un fallo de carga nunca deje un
@@ -25,17 +31,40 @@ interface Props {
 // poca señal, el cliente veía un espacio en blanco, sin ningún aviso, y el
 // botón de confirmar pedido quedaba bloqueado hasta recargar la página.
 const TurnstileWidget = forwardRef<TurnstileWidgetHandle, Props>(function TurnstileWidget(
-  { siteKey, onTokenChange, size = "flexible" },
+  { siteKey, onTokenChange, size = "flexible", onGiveUp },
   ref
 ) {
   // Cambiar la key desmonta el widget y lo crea de cero.
   const [widgetKey, setWidgetKey] = useState(0);
-  const [status, setStatus] = useState<"loading" | "visible" | "failed">("loading");
+  const [status, setStatus] = useState<"loading" | "visible" | "failed" | "skipped">("loading");
   const retriesRef = useRef(0);
   const settledRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout>>();
   const onTokenChangeRef = useRef(onTokenChange);
   onTokenChangeRef.current = onTokenChange;
+  const giveUpTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const onGiveUpRef = useRef(onGiveUp);
+  onGiveUpRef.current = onGiveUp;
+
+  const clearGiveUp = useCallback(() => {
+    clearTimeout(giveUpTimerRef.current);
+    giveUpTimerRef.current = undefined;
+  }, []);
+
+  const armGiveUp = useCallback(() => {
+    if (!onGiveUpRef.current || giveUpTimerRef.current || settledRef.current) return;
+    giveUpTimerRef.current = setTimeout(() => {
+      giveUpTimerRef.current = undefined;
+      if (document.hidden) return;
+      setStatus("skipped");
+      onGiveUpRef.current?.();
+    }, GIVE_UP_MS);
+  }, []);
+
+  useEffect(() => {
+    armGiveUp();
+    return clearGiveUp;
+  }, [armGiveUp, clearGiveUp]);
 
   const restart = useCallback(() => {
     // Si el script nunca llegó a ejecutarse hay que quitar su etiqueta: la
@@ -51,8 +80,10 @@ const TurnstileWidget = forwardRef<TurnstileWidgetHandle, Props>(function Turnst
 
   const restartFromZero = useCallback(() => {
     retriesRef.current = 0;
+    clearGiveUp();
     restart();
-  }, [restart]);
+    armGiveUp();
+  }, [restart, clearGiveUp, armGiveUp]);
 
   useImperativeHandle(ref, () => ({ reset: restartFromZero }), [restartFromZero]);
 
@@ -73,7 +104,7 @@ const TurnstileWidget = forwardRef<TurnstileWidgetHandle, Props>(function Turnst
   }, [restart]);
 
   useEffect(() => {
-    if (status === "failed") return;
+    if (status === "failed" || status === "skipped") return;
 
     function handleMessage(event: MessageEvent) {
       // El iframe vive en un shadow root cerrado, no se puede inspeccionar:
@@ -83,7 +114,9 @@ const TurnstileWidget = forwardRef<TurnstileWidgetHandle, Props>(function Turnst
       armWatchdog();
     }
     function handleVisibility() {
-      if (!document.hidden) armWatchdog();
+      if (document.hidden) return;
+      armWatchdog();
+      armGiveUp();
     }
 
     armWatchdog();
@@ -94,12 +127,27 @@ const TurnstileWidget = forwardRef<TurnstileWidgetHandle, Props>(function Turnst
       window.removeEventListener("message", handleMessage);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [widgetKey, status, armWatchdog]);
+  }, [widgetKey, status, armWatchdog, armGiveUp]);
 
   function settle() {
     settledRef.current = true;
     clearTimeout(timerRef.current);
+    clearGiveUp();
     setStatus("visible");
+  }
+
+  function unsettle() {
+    settledRef.current = false;
+    armWatchdog();
+    armGiveUp();
+  }
+
+  if (status === "skipped") {
+    return (
+      <p role="status" className="w-full text-center text-sm text-brand-textMuted">
+        No pudimos completar la verificación de seguridad, pero puedes enviar tu pedido igual.
+      </p>
+    );
   }
 
   if (status === "failed") {
@@ -147,10 +195,15 @@ const TurnstileWidget = forwardRef<TurnstileWidgetHandle, Props>(function Turnst
         onError={(code) => {
           console.warn("Turnstile falló, código:", code);
           onTokenChange(null);
-          settledRef.current = false;
-          armWatchdog();
+          unsettle();
         }}
-        onUnsupported={() => setStatus("failed")}
+        onAfterInteractive={unsettle}
+        onUnsupported={() => {
+          if (!onGiveUp) return setStatus("failed");
+          clearGiveUp();
+          setStatus("skipped");
+          onGiveUp();
+        }}
         options={{ theme: "dark", size }}
       />
     </div>

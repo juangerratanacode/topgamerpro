@@ -81,6 +81,10 @@ export default function CheckoutForm() {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const turnstileRef = useRef<TurnstileWidgetHandle>(null);
   const needsTurnstile = !user && !!TURNSTILE_SITE_KEY;
+  // La verificación no puede costar una venta: si Cloudflare no carga
+  // (bloqueador, VPN, mala señal) se deja enviar sin token y el servidor
+  // aplica un límite de pedidos en su lugar.
+  const [turnstileSkipped, setTurnstileSkipped] = useState(false);
 
   // Los métodos disponibles dependen de la moneda que el cliente eligió en
   // el switcher del header: en Bs. solo Pago Móvil, en USD/COP Binance o
@@ -216,7 +220,7 @@ export default function CheckoutForm() {
     reference.trim().length > 0 &&
     !validatePaymentReference(method, reference) &&
     (!receiptRequired || receiptFile !== null) &&
-    (!needsTurnstile || !!turnstileToken);
+    (!needsTurnstile || !!turnstileToken || turnstileSkipped);
 
   async function handleSubmit() {
     const refError = validatePaymentReference(method, reference);
@@ -228,7 +232,7 @@ export default function CheckoutForm() {
       alert("Debes adjuntar el comprobante de pago.");
       return;
     }
-    if (needsTurnstile && !turnstileToken) {
+    if (needsTurnstile && !turnstileToken && !turnstileSkipped) {
       alert("Completa la verificación antes de confirmar el pedido.");
       return;
     }
@@ -282,7 +286,7 @@ export default function CheckoutForm() {
           totalUsd: subtotalUsd,
           totalConverted: convertedSubtotal,
           pointsRedeemed: usePoints ? pointsToRedeem : 0,
-          turnstileToken: needsTurnstile ? turnstileToken : undefined,
+          turnstileToken: needsTurnstile ? turnstileToken ?? undefined : undefined,
         }),
         signal: timeoutController.signal,
       }).finally(() => clearTimeout(timeoutId));
@@ -708,7 +712,12 @@ export default function CheckoutForm() {
 
             {needsTurnstile && (
               <div className="flex justify-center">
-                <TurnstileWidget ref={turnstileRef} siteKey={TURNSTILE_SITE_KEY!} onTokenChange={setTurnstileToken} />
+                <TurnstileWidget
+                  ref={turnstileRef}
+                  siteKey={TURNSTILE_SITE_KEY!}
+                  onTokenChange={setTurnstileToken}
+                  onGiveUp={() => setTurnstileSkipped(true)}
+                />
               </div>
             )}
 
