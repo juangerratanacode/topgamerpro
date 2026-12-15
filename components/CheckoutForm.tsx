@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import TurnstileWidget, { type TurnstileWidgetHandle } from "@/components/TurnstileWidget";
 import { useCart } from "@/lib/cartStore";
 import { usePaymentSettings, type PaymentSettings } from "@/lib/paymentSettingsStore";
 import { getCartTotalForMethod, getCartItemIcon } from "@/lib/pricing";
@@ -79,7 +79,7 @@ export default function CheckoutForm() {
   // Solo se le pide Turnstile a invitados (sin sesión) — un cliente
   // logueado ya pasó la verificación una vez al crear la cuenta.
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const turnstileRef = useRef<TurnstileInstance>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
   const needsTurnstile = !user && !!TURNSTILE_SITE_KEY;
 
   // Los métodos disponibles dependen de la moneda que el cliente eligió en
@@ -708,14 +708,7 @@ export default function CheckoutForm() {
 
             {needsTurnstile && (
               <div className="flex justify-center">
-                <Turnstile
-                  ref={turnstileRef}
-                  siteKey={TURNSTILE_SITE_KEY!}
-                  onSuccess={setTurnstileToken}
-                  onExpire={() => setTurnstileToken(null)}
-                  onError={() => setTurnstileToken(null)}
-                  options={{ theme: "dark", size: "flexible" }}
-                />
+                <TurnstileWidget ref={turnstileRef} siteKey={TURNSTILE_SITE_KEY!} onTokenChange={setTurnstileToken} />
               </div>
             )}
 

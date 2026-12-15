@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import TurnstileWidget, { type TurnstileWidgetHandle } from "@/components/TurnstileWidget";
 import { useReviewStats, invalidateReviewsCache } from "@/lib/useReviewStats";
 import StarRating from "./StarRating";
 import clsx from "clsx";
@@ -35,7 +35,7 @@ export default function ProductReviews({ slug, productName }: { slug: string; pr
   // ni Turnstile ni límite de intentos, a diferencia de los pedidos de
   // invitado que sí lo piden. Mismo mecanismo que ya se usa en el checkout.
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const turnstileRef = useRef<TurnstileInstance>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -158,13 +158,7 @@ export default function ProductReviews({ slug, productName }: { slug: string; pr
             className="w-full bg-brand-surfaceLight border border-brand-border rounded-lg px-4 py-3 text-sm placeholder:text-brand-textMuted focus:outline-none focus:border-brand-primary resize-none"
           />
           {TURNSTILE_SITE_KEY && (
-            <Turnstile
-              ref={turnstileRef}
-              siteKey={TURNSTILE_SITE_KEY}
-              onSuccess={setTurnstileToken}
-              onExpire={() => setTurnstileToken(null)}
-              onError={() => setTurnstileToken(null)}
-            />
+            <TurnstileWidget ref={turnstileRef} siteKey={TURNSTILE_SITE_KEY} onTokenChange={setTurnstileToken} size="normal" />
           )}
           {submitError && <p className="text-xs text-red-400">{submitError}</p>}
           <button

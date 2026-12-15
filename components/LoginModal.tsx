@@ -9,7 +9,7 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import TurnstileWidget, { type TurnstileWidgetHandle } from "@/components/TurnstileWidget";
 import clsx from "clsx";
 import { useAuth } from "@/lib/authStore";
 import { supabase } from "@/lib/supabaseClient";
@@ -27,7 +27,7 @@ export default function LoginModal({ open, onClose }: { open: boolean; onClose: 
   const [info, setInfo] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const turnstileRef = useRef<TurnstileInstance>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
 
   if (typeof document === "undefined") return null;
 
@@ -186,14 +186,7 @@ export default function LoginModal({ open, onClose }: { open: boolean; onClose: 
 
               {tab === "register" && TURNSTILE_SITE_KEY && (
                 <div className="flex justify-center">
-                  <Turnstile
-                    ref={turnstileRef}
-                    siteKey={TURNSTILE_SITE_KEY}
-                    onSuccess={setTurnstileToken}
-                    onExpire={() => setTurnstileToken(null)}
-                    onError={() => setTurnstileToken(null)}
-                    options={{ theme: "dark", size: "flexible" }}
-                  />
+                  <TurnstileWidget ref={turnstileRef} siteKey={TURNSTILE_SITE_KEY} onTokenChange={setTurnstileToken} />
                 </div>
               )}
 

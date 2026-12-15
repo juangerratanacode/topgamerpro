@@ -1,10 +1,10 @@
-// Config general del sitio. El número de WhatsApp y datos bancarios
-// vienen del snippet "Número de Whatsapp" / "Envia de comando bs-usdt-pesos whatsapp"
-// del sitio original — ahora configurables por variable de entorno,
-// no hardcodeados en el código como estaban en PHP.
+// Config general del sitio. Los datos bancarios se configuran por variable
+// de entorno.
 
-export const WHATSAPP_NUMBER =
-  process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "+584123542332";
+// Número que recibe los pedidos, el soporte y el contacto por WhatsApp. Se
+// define solo acá: es público de todos modos, y la variable
+// NEXT_PUBLIC_WHATSAPP_NUMBER que pudiera quedar en Vercel ya no se usa.
+export const WHATSAPP_NUMBER = "+584242016935";
 
 export const PAYMENT_INFO = {
   pagoMovil: {
