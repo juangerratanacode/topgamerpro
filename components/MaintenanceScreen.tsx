@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import Logo from "@/components/Logo";
-import { WHATSAPP_NUMBER } from "@/lib/constants";
 
 const DEFAULT_MESSAGE =
   "Estamos haciendo mejoras en la página para atenderte mejor.";
@@ -56,8 +55,6 @@ export default function MaintenanceScreen() {
       clearInterval(id);
     };
   }, []);
-
-  const wa = `https://wa.me/${WHATSAPP_NUMBER.replace(/\D/g, "")}?text=${encodeURIComponent("Hola, vi que la página está en mantenimiento y necesito hacer una recarga.")}`;
 
   return (
     <div className="fixed inset-0 z-[9999] overflow-y-auto bg-[#05060F]">
@@ -125,16 +122,8 @@ export default function MaintenanceScreen() {
           transition={{ delay: 0.55, duration: 0.5 }}
           className="mt-10 w-full space-y-3"
         >
-          <p className="text-sm text-slate-400">¿Necesitas una recarga urgente? Escríbenos y te atendemos por WhatsApp.</p>
-          <a
-            href={wa}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex w-full items-center justify-center rounded-xl bg-emerald-500 px-6 py-3 text-sm font-bold text-white transition hover:bg-emerald-400"
-          >
-            Escribir por WhatsApp
-          </a>
-          <div className="flex justify-center gap-5 pt-1 text-xs text-slate-400">
+          <p className="text-sm text-slate-400">Síguenos mientras tanto:</p>
+          <div className="flex justify-center gap-5 text-sm text-slate-300">
             <a href="https://www.tiktok.com/@somostopgamerpro" target="_blank" rel="noopener noreferrer" className="hover:text-white">
               TikTok @somostopgamerpro
             </a>
