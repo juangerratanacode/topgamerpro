@@ -7,6 +7,7 @@ import { AreaChart, Area, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianG
 import { useOrders } from "@/lib/ordersStore";
 import { useStorefrontProducts } from "@/lib/adminStore";
 import AnimatedCounter from "@/components/AnimatedCounter";
+import { getItemPriceForMethod } from "@/lib/pricing";
 
 const container = {
   hidden: {},
@@ -26,6 +27,7 @@ export default function AdminDashboard() {
   const { orders, hydrated } = useOrders();
   const { products } = useStorefrontProducts();
   const [totalReviews, setTotalReviews] = useState(0);
+  const [openMonth, setOpenMonth] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/reviews", { cache: "no-store" })
@@ -83,6 +85,93 @@ export default function AdminDashboard() {
     };
   }, [orders]);
 
+
+  // Ganancia: se calcula solo sobre pedidos confirmados y líneas que tienen
+  // costo base cargado (foto al momento de la venta, o costo actual si el
+  // pedido es anterior a esta función). El ingreso de cada línea se
+  // reparte proporcional al total real cobrado, así los descuentos por
+  // puntos ya quedan descontados.
+  const profit = useMemo(() => {
+    let revenue = 0;
+    let cost = 0;
+    let unitsNoCost = 0;
+    const noCost = new Map<string, number>();
+    const byPackage = new Map<string, { name: string; units: number; revenue: number; cost: number }>();
+    const byMonth = new Map<string, { revenue: number; cost: number }>();
+    type OrderProfit = { id: string; createdAt: string; name: string; items: string; revenue: number; cost: number; partial: boolean };
+    const ordersByMonth = new Map<string, OrderProfit[]>();
+    for (const o of orders) {
+      if (o.status !== "confirmado") continue;
+      const sumItems = o.items.reduce((a, it) => a + getItemPriceForMethod(it, o.payment.method) * it.quantity, 0);
+      const ratio = sumItems > 0 ? o.totalUsd / sumItems : 1;
+      let oRev = 0;
+      let oCost = 0;
+      let oPartial = false;
+      for (const it of o.items) {
+        if (!(it.costUsd && it.costUsd > 0)) {
+          oPartial = true;
+          unitsNoCost += it.quantity;
+          const nk = `${it.productName} — ${it.variationLabel}`;
+          noCost.set(nk, (noCost.get(nk) ?? 0) + it.quantity);
+          continue;
+        }
+        const rev = getItemPriceForMethod(it, o.payment.method) * it.quantity * ratio;
+        const c = it.costUsd * it.quantity;
+        revenue += rev;
+        cost += c;
+        oRev += rev;
+        oCost += c;
+        const key = `${it.productName} — ${it.variationLabel}`;
+        const pk = byPackage.get(key) ?? { name: key, units: 0, revenue: 0, cost: 0 };
+        pk.units += it.quantity;
+        pk.revenue += rev;
+        pk.cost += c;
+        byPackage.set(key, pk);
+        const mKey = isoDay(o.createdAt).slice(0, 7);
+        const mo = byMonth.get(mKey) ?? { revenue: 0, cost: 0 };
+        mo.revenue += rev;
+        mo.cost += c;
+        byMonth.set(mKey, mo);
+      }
+      if (oCost > 0) {
+        const mKey2 = isoDay(o.createdAt).slice(0, 7);
+        const list = ordersByMonth.get(mKey2) ?? [];
+        list.push({
+          id: o.id,
+          createdAt: o.createdAt,
+          name: `${o.customer.firstName} ${o.customer.lastName}`.trim(),
+          items: o.items.map((it) => `${it.variationLabel}${it.quantity > 1 ? ` ×${it.quantity}` : ""}`).join(", "),
+          revenue: oRev,
+          cost: oCost,
+          partial: oPartial,
+        });
+        ordersByMonth.set(mKey2, list);
+      }
+    }
+    const gain = revenue - cost;
+    return {
+      hasData: cost > 0,
+      gain,
+      markupPct: cost > 0 ? (gain / cost) * 100 : 0,
+      marginPct: revenue > 0 ? (gain / revenue) * 100 : 0,
+      unitsNoCost,
+      noCostList: Array.from(noCost.entries()).sort((a, b) => b[1] - a[1]),
+      packages: Array.from(byPackage.values())
+        .map((p) => ({ ...p, gain: p.revenue - p.cost, markupPct: p.cost > 0 ? ((p.revenue - p.cost) / p.cost) * 100 : 0 }))
+        .sort((a, b) => b.gain - a.gain)
+        .slice(0, 8),
+      months: Array.from(byMonth.entries())
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .slice(0, 6)
+        .map(([m, v]) => ({
+          month: m,
+          gain: v.revenue - v.cost,
+          markupPct: v.cost > 0 ? ((v.revenue - v.cost) / v.cost) * 100 : 0,
+          orders: (ordersByMonth.get(m) ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+        })),
+    };
+  }, [orders]);
+
   if (!hydrated) {
     return <div className="max-w-6xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
   }
@@ -125,6 +214,131 @@ export default function AdminDashboard() {
           accent="from-brand-green to-brand-primary"
           href="/staffgate7d3k/clientes"
         />
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1, duration: 0.4 }}
+        className="bg-brand-surface border border-brand-border rounded-2xl p-5 mb-8"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-bold text-sm">Ganancia y rentabilidad</h2>
+          <Link href="/staffgate7d3k/catalogo" className="text-xs text-brand-primary font-semibold hover:underline">
+            Cargar costos base →
+          </Link>
+        </div>
+        {!profit.hasData ? (
+          <p className="text-xs text-brand-textMuted">
+            Carga el costo base de tus paquetes en el Catálogo (campo &quot;Costo base&quot;) y aquí vas a ver tu ganancia en
+            dólares y en %.
+          </p>
+        ) : (
+          <>
+            <div className="grid sm:grid-cols-3 gap-3 mb-5">
+              <div className="bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
+                <p className="text-xs text-brand-textMuted mb-1">Ganancia neta</p>
+                <p className="text-2xl font-black text-brand-green">${profit.gain.toFixed(2)}</p>
+              </div>
+              <div className="bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
+                <p className="text-xs text-brand-textMuted mb-1">Ganancia sobre el costo</p>
+                <p className="text-2xl font-black">{profit.markupPct.toFixed(1)}%</p>
+                <p className="text-[10px] text-brand-textMuted">costo $1 → vendes a ${(1 + profit.markupPct / 100).toFixed(2)}</p>
+              </div>
+              <div className="bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
+                <p className="text-xs text-brand-textMuted mb-1">Margen sobre la venta</p>
+                <p className="text-2xl font-black">{profit.marginPct.toFixed(1)}%</p>
+                <p className="text-[10px] text-brand-textMuted">de cada $1 cobrado te quedan ${(profit.marginPct / 100).toFixed(2)}</p>
+              </div>
+            </div>
+            <div className="grid lg:grid-cols-2 gap-5">
+              <div>
+                <h3 className="text-xs font-bold mb-2">Paquetes más rentables</h3>
+                <div className="space-y-1.5">
+                  {profit.packages.map((p) => (
+                    <div key={p.name} className="flex items-center justify-between text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2">
+                      <div className="min-w-0 pr-3">
+                        <div className="font-semibold truncate">{p.name}</div>
+                        <div className="text-brand-textMuted">{p.units} vendidos</div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-semibold text-brand-green">${p.gain.toFixed(2)}</div>
+                        <div className="text-brand-textMuted">{p.markupPct.toFixed(1)}%</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <h3 className="text-xs font-bold mb-2">Ganancia mes a mes</h3>
+                <div className="space-y-1.5">
+                  {profit.months.map((m) => (
+                    <div key={m.month}>
+                      <button
+                        type="button"
+                        onClick={() => setOpenMonth(openMonth === m.month ? null : m.month)}
+                        className="w-full flex items-center justify-between text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 hover:border-brand-primary transition-colors"
+                      >
+                        <span className="font-semibold">
+                          {openMonth === m.month ? "▾" : "▸"} {m.month}{" "}
+                          <span className="text-brand-textMuted font-normal">({m.orders.length} pedidos)</span>
+                        </span>
+                        <span>
+                          <span className="font-semibold text-brand-green">${m.gain.toFixed(2)}</span>
+                          <span className="text-brand-textMuted"> · {m.markupPct.toFixed(1)}%</span>
+                        </span>
+                      </button>
+                      {openMonth === m.month && (
+                        <div className="mt-1.5 mb-2 ml-2 space-y-1 max-h-80 overflow-y-auto pr-1">
+                          {m.orders.map((od) => {
+                            const g = od.revenue - od.cost;
+                            const pct = od.cost > 0 ? (g / od.cost) * 100 : 0;
+                            return (
+                              <div
+                                key={od.id}
+                                className="flex items-center justify-between gap-3 text-[11px] bg-brand-bg border border-brand-border rounded-lg px-3 py-1.5"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold truncate">
+                                    {od.name || "Cliente"} · {new Date(od.createdAt).toLocaleDateString("es-VE")}
+                                  </div>
+                                  <div className="text-brand-textMuted truncate">
+                                    {od.items}
+                                    {od.partial ? " (algunas líneas sin costo)" : ""}
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className={g >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
+                                    ${g.toFixed(2)}
+                                  </div>
+                                  <div className="text-brand-textMuted">{pct.toFixed(1)}%</div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {profit.unitsNoCost > 0 && (
+              <div className="mt-4 text-[11px] text-brand-textMuted">
+                <p className="mb-2">
+                  {profit.unitsNoCost} unidades vendidas no tienen costo base cargado y no entran en este cálculo:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {profit.noCostList.map(([name, units]) => (
+                    <span key={name} className="bg-brand-surfaceLight border border-brand-border rounded-md px-2 py-1">
+                      {name} <span className="text-brand-gold font-semibold">×{units}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </motion.div>
 
       <motion.div

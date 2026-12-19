@@ -21,3 +21,7 @@ npm-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Costos y márgenes reales: el repo es público, no se suben.
+scripts/costos-completo.sql
+scripts/costos-fc-mobile.sql

@@ -77,7 +77,7 @@ export default function SortableVariationRow({ variation: v, onUpdate, onRemove 
           ✕
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-1.5 pl-1">
+      <div className="grid grid-cols-3 gap-1.5 pl-1">
         <div>
           <label className="block text-[10px] text-brand-textMuted mb-0.5">Precio normal (USD)</label>
           <input
@@ -101,7 +101,29 @@ export default function SortableVariationRow({ variation: v, onUpdate, onRemove 
             className="w-full bg-brand-bg border border-brand-border rounded px-2 py-1.5 text-xs"
           />
         </div>
+        <div>
+          <label className="block text-[10px] text-brand-textMuted mb-0.5">Costo base (USD)</label>
+          <input
+            type="number"
+            step="0.01"
+            value={v.costUsd ?? ""}
+            placeholder="precio del juego"
+            onChange={(e) =>
+              onUpdate({ costUsd: e.target.value === "" ? undefined : parseFloat(e.target.value) || 0 })
+            }
+            className="w-full bg-brand-bg border border-brand-border rounded px-2 py-1.5 text-xs"
+          />
+        </div>
       </div>
+      {v.costUsd != null && v.costUsd > 0 && v.priceUsd > 0 && (
+        <p className="pl-1 text-[10px] text-brand-textMuted">
+          Ganancia:{" "}
+          <span className={v.priceUsd - v.costUsd >= 0 ? "text-brand-green font-semibold" : "text-red-400 font-semibold"}>
+            ${(v.priceUsd - v.costUsd).toFixed(2)} (
+            {(((v.priceUsd - v.costUsd) / v.costUsd) * 100).toFixed(1)}% sobre el costo)
+          </span>
+        </p>
+      )}
     </div>
   );
 }

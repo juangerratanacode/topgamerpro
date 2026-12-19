@@ -279,9 +279,32 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
   }));
 
   if (itemRows.length > 0) {
-    const { error: itemsError } = await supabaseAdmin.from("order_items").insert(itemRows);
+    const { data: insertedItems, error: itemsError } = await supabaseAdmin
+      .from("order_items")
+      .insert(itemRows)
+      .select("id, variation_id");
     if (itemsError) {
       return NextResponse.json({ error: itemsError.message }, { status: 500 });
+    }
+
+    // Foto del costo base al momento de la venta (para calcular ganancia
+    // real aunque después cambie el costo del paquete). Va en una tabla
+    // privada aparte; un fallo acá nunca debe romper el checkout.
+    try {
+      const vIds = Array.from(new Set(itemRows.map((r) => r.variation_id).filter(Boolean))) as string[];
+      if (vIds.length > 0 && insertedItems) {
+        const { data: costs } = await supabaseAdmin
+          .from("variation_costs")
+          .select("variation_id, cost_usd")
+          .in("variation_id", vIds);
+        const costByVariation = new Map((costs ?? []).map((c: any) => [c.variation_id as string, Number(c.cost_usd)]));
+        const snapshots = insertedItems
+          .filter((it: any) => it.variation_id && costByVariation.has(it.variation_id))
+          .map((it: any) => ({ order_item_id: it.id, cost_usd: costByVariation.get(it.variation_id) }));
+        if (snapshots.length > 0) await supabaseAdmin.from("order_item_costs").insert(snapshots);
+      }
+    } catch (err) {
+      console.error("No se pudo guardar el costo del pedido:", err);
     }
   }
 
@@ -351,10 +374,15 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await supabaseAdmin
     .from("orders")
-    .select("*, order_items(*)")
+    .select("*, order_items(*, order_item_costs(cost_usd))")
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Costo actual por paquete: respaldo para pedidos viejos que no tienen la
+  // foto del costo al momento de la venta.
+  const { data: costRows } = await supabaseAdmin.from("variation_costs").select("variation_id, cost_usd");
+  const currentCost = new Map((costRows ?? []).map((c: any) => [c.variation_id as string, Number(c.cost_usd)]));
 
   const orders = (data ?? []).map((o: any) => ({
     id: o.id,
@@ -377,6 +405,11 @@ export async function GET(req: NextRequest) {
       quantity: it.quantity,
       gameFields: it.game_fields ?? [],
       reloadlyProductId: it.reloadly_product_id,
+      costUsd: (() => {
+        const snap = Array.isArray(it.order_item_costs) ? it.order_item_costs[0] : it.order_item_costs;
+        if (snap?.cost_usd != null) return Number(snap.cost_usd);
+        return it.variation_id ? currentCost.get(it.variation_id) : undefined;
+      })(),
     })),
     currency: o.currency,
     payment: {

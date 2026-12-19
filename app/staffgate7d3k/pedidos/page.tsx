@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { useOrders, type OrderStatus } from "@/lib/ordersStore";
 import clsx from "clsx";
+import { getItemPriceForMethod } from "@/lib/pricing";
+import type { StoredOrder } from "@/lib/ordersStore";
 
 const STATUS_META: Record<OrderStatus, { label: string; className: string }> = {
   pendiente: { label: "Pendiente", className: "bg-brand-gold/15 text-brand-gold border-brand-gold/30" },
@@ -13,6 +15,26 @@ const STATUS_META: Record<OrderStatus, { label: string; className: string }> = {
 const METHOD_LABELS: Record<string, string> = {
   pago_movil_manual: "Pago Móvil",
 };
+
+// Ganancia de un pedido: solo cuenta las líneas con costo base cargado. El
+// ingreso se reparte proporcional al total realmente cobrado (así los
+// descuentos por puntos ya quedan descontados).
+function orderProfit(o: StoredOrder) {
+  const sumItems = o.items.reduce((a, it) => a + getItemPriceForMethod(it, o.payment.method) * it.quantity, 0);
+  const ratio = sumItems > 0 ? o.totalUsd / sumItems : 1;
+  let revenue = 0;
+  let cost = 0;
+  let partial = false;
+  for (const it of o.items) {
+    if (!(it.costUsd && it.costUsd > 0)) {
+      partial = true;
+      continue;
+    }
+    revenue += getItemPriceForMethod(it, o.payment.method) * it.quantity * ratio;
+    cost += it.costUsd * it.quantity;
+  }
+  return { gain: revenue - cost, cost, revenue, partial, hasCost: cost > 0 };
+}
 
 function monthKey(iso: string) {
   return iso.slice(0, 7); // YYYY-MM
@@ -28,13 +50,19 @@ export default function PedidosPage() {
   const { orders, hydrated, updateStatus } = useOrders();
   const [monthFilter, setMonthFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "all">("all");
+  const [onlyToday, setOnlyToday] = useState(false);
 
   const months = useMemo(() => {
     const set = new Set(orders.map((o) => monthKey(o.createdAt)));
     return Array.from(set).sort().reverse();
   }, [orders]);
 
+  const todayStr = new Date().toDateString();
+  const isToday = (iso: string) => new Date(iso).toDateString() === todayStr;
+  const todayCount = orders.filter((o) => isToday(o.createdAt)).length;
+
   const filtered = orders.filter((o) => {
+    if (onlyToday && !isToday(o.createdAt)) return false;
     if (monthFilter !== "all" && monthKey(o.createdAt) !== monthFilter) return false;
     if (statusFilter !== "all" && o.status !== statusFilter) return false;
     return true;
@@ -43,6 +71,19 @@ export default function PedidosPage() {
   const totalConfirmed = filtered
     .filter((o) => o.status === "confirmado")
     .reduce((acc, o) => acc + o.totalUsd, 0);
+
+  const profitSummary = filtered
+    .filter((o) => o.status === "confirmado")
+    .reduce(
+      (acc, o) => {
+        const p = orderProfit(o);
+        acc.gain += p.gain;
+        acc.cost += p.cost;
+        return acc;
+      },
+      { gain: 0, cost: 0 }
+    );
+  const profitPct = profitSummary.cost > 0 ? (profitSummary.gain / profitSummary.cost) * 100 : 0;
 
   if (!hydrated) {
     return <div className="max-w-5xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
@@ -57,6 +98,17 @@ export default function PedidosPage() {
       </p>
 
       <div className="flex flex-wrap gap-3 mb-6">
+        <button
+          type="button"
+          onClick={() => setOnlyToday((v) => !v)}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold border transition-colors ${
+            onlyToday
+              ? "bg-brand-primary text-white border-brand-primary"
+              : "bg-brand-surfaceLight border-brand-border hover:border-brand-primary"
+          }`}
+        >
+          Pedidos de hoy ({todayCount})
+        </button>
         <select
           value={monthFilter}
           onChange={(e) => setMonthFilter(e.target.value)}
@@ -79,14 +131,23 @@ export default function PedidosPage() {
           <option value="confirmado">Confirmado</option>
           <option value="rechazado">Rechazado</option>
         </select>
-        <div className="ml-auto bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
-          <span className="text-brand-textMuted">Ventas confirmadas: </span>
-          <span className="font-bold text-brand-green">${totalConfirmed.toFixed(2)}</span>
+        <div className="ml-auto flex flex-wrap gap-3">
+          <div className="bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
+            <span className="text-brand-textMuted">Ventas confirmadas: </span>
+            <span className="font-bold text-brand-green">${totalConfirmed.toFixed(2)}</span>
+          </div>
+          <div className="bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
+            <span className="text-brand-textMuted">Ganancia: </span>
+            <span className="font-bold text-brand-green">${profitSummary.gain.toFixed(2)}</span>
+            {profitSummary.cost > 0 && (
+              <span className="text-brand-textMuted"> · {profitPct.toFixed(1)}%</span>
+            )}
+          </div>
         </div>
       </div>
 
       {filtered.length === 0 && (
-        <p className="text-sm text-brand-textMuted">No hay pedidos con estos filtros todavía.</p>
+        <p className="text-sm text-brand-textMuted">{onlyToday ? "Hoy todavía no hay pedidos con estos filtros." : "No hay pedidos con estos filtros todavía."}</p>
       )}
 
       <div className="space-y-3">
@@ -104,14 +165,30 @@ export default function PedidosPage() {
                   {new Date(order.createdAt).toLocaleString("es-VE")}
                 </div>
               </div>
-              <span
-                className={clsx(
-                  "text-xs font-semibold border rounded-full px-3 py-1 shrink-0",
-                  STATUS_META[order.status].className
-                )}
-              >
-                {STATUS_META[order.status].label}
-              </span>
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <span
+                  className={clsx(
+                    "text-xs font-semibold border rounded-full px-3 py-1",
+                    STATUS_META[order.status].className
+                  )}
+                >
+                  {STATUS_META[order.status].label}
+                </span>
+                {(() => {
+                  const p = orderProfit(order);
+                  if (!p.hasCost) return <span className="text-[11px] text-brand-textMuted">Sin costo cargado</span>;
+                  const pct = (p.gain / p.cost) * 100;
+                  return (
+                    <span className="text-[11px] text-brand-textMuted">
+                      Ganancia:{" "}
+                      <span className={p.gain >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
+                        ${p.gain.toFixed(2)} · {pct.toFixed(1)}%
+                      </span>
+                      {p.partial ? " (parcial)" : ""}
+                    </span>
+                  );
+                })()}
+              </div>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4 mb-3">

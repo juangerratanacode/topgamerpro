@@ -70,6 +70,10 @@ export interface ProductVariation {
   iconImageUrl?: string; // imagen subida por el admin (prioridad sobre icon)
   reloadlyProductId?: number | null;
   fieldsOverride?: GameFieldDef[]; // si un paquete necesita campos distintos al resto del producto
+  // Costo base en USD (lo que cuesta el paquete en la tienda del juego).
+  // SOLO lo ve el admin: vive en la tabla privada variation_costs, nunca en
+  // product_variations (esa se lee con la clave pública de la tienda).
+  costUsd?: number;
 }
 
 export interface Product {
@@ -117,6 +121,9 @@ export interface CartItem {
   quantity: number;
   gameFields: GameFieldValue[];
   reloadlyProductId?: number | null;
+  // Solo en pedidos que lee el admin: costo base del paquete al momento de
+  // la venta (para calcular ganancia). Nunca se manda ni se usa en el carrito.
+  costUsd?: number;
   icon?: PackageIcon; // respaldo genérico si no hay iconImageUrl (snapshot del paquete al agregar al carrito)
   iconImageUrl?: string;
 }

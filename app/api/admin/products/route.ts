@@ -20,6 +20,17 @@ export async function GET(req: NextRequest) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  // Costos base (tabla privada, solo service role). Si no se pueden leer se
+  // corta acá: un catálogo cargado sin costos, al guardarse, los borraría
+  // todos (el PUT limpia los paquetes que llegan sin costo).
+  const { data: costRows, error: costError } = await supabaseAdmin
+    .from("variation_costs")
+    .select("variation_id, cost_usd");
+  if (costError) {
+    return NextResponse.json({ error: `No se pudieron leer los costos: ${costError.message}` }, { status: 500 });
+  }
+  const costById = new Map((costRows ?? []).map((c: any) => [c.variation_id as string, Number(c.cost_usd)]));
+
   const products: Product[] = (rows ?? []).map((row: any) => ({
     id: row.id,
     slug: row.slug,
@@ -43,6 +54,7 @@ export async function GET(req: NextRequest) {
       iconImageUrl: v.icon_image_url ?? undefined,
       reloadlyProductId: v.reloadly_product_id ?? undefined,
       fieldsOverride: v.fields_override ?? undefined,
+      costUsd: costById.get(v.id),
     })),
   }));
 
@@ -81,6 +93,7 @@ export async function PUT(req: NextRequest) {
   }
 
   const skippedDeletions: { product: string; id: string; reason: string }[] = [];
+  let costWarning: string | null = null;
 
   for (const [index, p] of products.entries()) {
     const { data: upserted, error } = await supabaseAdmin
@@ -192,6 +205,33 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    // Costos base: se guardan aparte en variation_costs (privada). Se
+    // resuelven los ids reales por etiqueta porque los paquetes recién
+    // insertados todavía no tenían id definitivo en el cliente.
+    const { data: finalVars } = await supabaseAdmin
+      .from("product_variations")
+      .select("id, label")
+      .eq("product_id", upserted.id);
+    const idByLabel = new Map((finalVars ?? []).map((fv: any) => [String(fv.label).trim().toLowerCase(), fv.id as string]));
+    const costUpserts: { variation_id: string; cost_usd: number; updated_at: string }[] = [];
+    const costClears: string[] = [];
+    for (const v of dedupedVariations) {
+      const realId = idByLabel.get(v.label.trim().toLowerCase());
+      if (!realId) continue;
+      if (typeof v.costUsd === "number" && v.costUsd > 0) {
+        costUpserts.push({ variation_id: realId, cost_usd: v.costUsd, updated_at: new Date().toISOString() });
+      } else {
+        costClears.push(realId);
+      }
+    }
+    if (costUpserts.length > 0) {
+      const { error: costError } = await supabaseAdmin.from("variation_costs").upsert(costUpserts, { onConflict: "variation_id" });
+      if (costError) costWarning = `No se pudieron guardar los costos: ${costError.message}`;
+    }
+    if (costClears.length > 0) {
+      await supabaseAdmin.from("variation_costs").delete().in("variation_id", costClears);
+    }
+
     for (const id of idsToRemove) {
       const { error: delError } = await supabaseAdmin.from("product_variations").delete().eq("id", id);
       if (delError) {
@@ -206,6 +246,7 @@ export async function PUT(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
+    ...(costWarning && { costWarning }),
     ...(skippedDeletions.length > 0 && {
       warning: `No se pudieron eliminar ${skippedDeletions.length} paquete(s) porque tienen pedidos asociados.`,
       skippedDeletions,
