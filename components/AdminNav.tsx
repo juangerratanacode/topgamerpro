@@ -14,6 +14,7 @@ const TABS = [
   { href: "/staffgate7d3k/usuarios", label: "Usuarios" },
   { href: "/staffgate7d3k/comentarios", label: "Comentarios" },
   { href: "/staffgate7d3k/pagos", label: "Métodos de Pago" },
+  { href: "/staffgate7d3k/mantenimiento", label: "Mantenimiento" },
 ];
 
 export default function AdminNav() {

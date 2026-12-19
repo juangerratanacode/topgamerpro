@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getMaintenance } from "@/lib/maintenance.server";
 import { requireAdmin } from "@/lib/adminAuth";
 import { sendOrderStatusEmail } from "@/lib/orderEmail";
 import { sendTelegramOrderNotification } from "@/lib/telegramNotify";
@@ -41,6 +42,16 @@ interface CreateOrderBody {
 // pegada en "Confirmando tu pedido..." para siempre. Con Promise.race
 // acá se garantiza una respuesta dentro de 20s pase lo que pase.
 export async function POST(req: NextRequest) {
+  // Con el sitio en mantenimiento no se aceptan pedidos nuevos (aunque
+  // alguien tenga el checkout abierto de antes).
+  // Si la consulta falla, getMaintenance devuelve "apagado" y el pedido sigue.
+  const maintenance = await getMaintenance().catch(() => null);
+  if (maintenance?.enabled) {
+    return NextResponse.json(
+      { error: "Estamos en mantenimiento. Intenta de nuevo más tarde." },
+      { status: 503 }
+    );
+  }
   try {
     return await Promise.race([
       handleCreateOrder(req),
