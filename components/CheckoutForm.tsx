@@ -38,7 +38,7 @@ function methodsForDisplayCurrency(display: Currency): PaymentMethodId[] {
   return ["binance", "paypal"];
 }
 
-const SETTINGS_KEY_BY_METHOD: Record<PaymentMethodId, keyof PaymentSettings> = {
+const SETTINGS_KEY_BY_METHOD: Record<PaymentMethodId, Exclude<keyof PaymentSettings, "whatsapp">> = {
   pago_movil_manual: "pagoMovil",
   paypal: "paypal",
   binance: "binance",
@@ -334,11 +334,12 @@ export default function CheckoutForm() {
             ? { points: pointsToRedeem, discountLabel: formatAmount(discountUsd) }
             : undefined
         );
-        waUrl = buildWhatsAppUrl(message);
+        waUrl = buildWhatsAppUrl(message, paymentSettings.whatsapp.pedidos);
       } catch (err) {
         console.error("No se pudo armar el mensaje de WhatsApp:", err);
         waUrl = buildWhatsAppUrl(
-          `¡Hola! Quiero realizar un pedido:\nOrden: #${orderId.slice(0, 8).toUpperCase()}\nCliente: ${customer.firstName} ${customer.lastName}\nWhatsApp: ${customer.phone}`
+          `¡Hola! Quiero realizar un pedido:\nOrden: #${orderId.slice(0, 8).toUpperCase()}\nCliente: ${customer.firstName} ${customer.lastName}\nWhatsApp: ${customer.phone}`,
+          paymentSettings.whatsapp.pedidos
         );
       }
 

@@ -5,7 +5,8 @@ import SaveBar from "@/components/SaveBar";
 import clsx from "clsx";
 
 export default function PagosPage() {
-  const { settings, hydrated, saving, saveError, save, update } = usePaymentSettings();
+  const { settings, hydrated, saving, saveError, saveErrorText, save, update } = usePaymentSettings();
+  const waDigits = settings.whatsapp.pedidos.replace(/\D/g, "");
 
   if (!hydrated) {
     return <div className="max-w-3xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
@@ -22,6 +23,31 @@ export default function PagosPage() {
       </p>
 
       <div className="space-y-6">
+        <div className="bg-brand-surface border border-brand-border rounded-2xl p-5">
+          <h2 className="font-bold mb-1">WhatsApp de pedidos</h2>
+          <p className="text-xs text-brand-textMuted mb-4">
+            A este número llega la comanda cuando un cliente termina su compra en el checkout.
+            Escríbelo con código de país (ej: +58 424 2016935).
+          </p>
+          <div className="grid sm:grid-cols-2 gap-3 items-end">
+            <Field
+              label="Número de WhatsApp"
+              value={settings.whatsapp.pedidos}
+              onChange={(v) => update("whatsapp", { pedidos: v })}
+            />
+            {waDigits.length >= 10 && (
+              <a
+                href={`https://wa.me/${waDigits}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-brand-primary hover:underline pb-2.5"
+              >
+                Probar el número: wa.me/{waDigits} →
+              </a>
+            )}
+          </div>
+        </div>
+
         <div className="bg-brand-surface border border-brand-border rounded-2xl p-5">
           <MethodHeader
             title="Pago Móvil (Bolívares)"
@@ -97,7 +123,7 @@ export default function PagosPage() {
         </div>
       </div>
 
-      <SaveBar onSave={save} saving={saving} error={saveError} />
+      <SaveBar onSave={save} saving={saving} error={saveError ? saveErrorText ?? true : false} />
     </div>
   );
 }

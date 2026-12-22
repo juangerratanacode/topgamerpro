@@ -55,6 +55,6 @@ export function buildWhatsAppMessage(
 }
 
 export function buildWhatsAppUrl(message: string, phone: string = WHATSAPP_NUMBER): string {
-  const cleanPhone = phone.replace("+", "");
+  const cleanPhone = (phone || WHATSAPP_NUMBER).replace(/\D/g, "");
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
