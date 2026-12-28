@@ -2,7 +2,7 @@ export default function TerminosYCondicionesPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
       <h1 className="text-2xl font-extrabold mb-2">Términos y Condiciones de Uso y Compra</h1>
-      <p className="text-xs text-brand-textMuted mb-8">Última actualización: 11 de septiembre de 2026</p>
+      <p className="text-xs text-brand-textMuted mb-8">Última actualización: 28 de diciembre de 2026</p>
 
       <p className="text-sm text-brand-textMuted leading-relaxed mb-8">
         Al ingresar a nuestro sitio web, utilizar nuestros servicios o realizar una compra en
@@ -92,6 +92,17 @@ export default function TerminosYCondicionesPage() {
           <p className="mt-2">
             Como medida extra de seguridad, te recomendamos cambiar tu contraseña apenas se
             complete la recarga, especialmente si nos diste una contraseña u otro dato sensible.
+          </p>
+          <p className="mt-2">
+            <strong className="text-white">eFootball y Konami ID:</strong> las recargas de eFootball
+            requieren que la cuenta esté vinculada a un Konami ID, y antes de pagar debes confirmar
+            que tu cuenta cumple este requisito. Si el pago se hizo con una cuenta sin vincular, no
+            hay reembolso; la recarga se procesa en cuanto vincules tu cuenta a un Konami ID. Más
+            detalles en nuestra{" "}
+            <a href="/politica-reembolso" className="text-brand-primary hover:underline">
+              Política de Reembolso
+            </a>
+            .
           </p>
         </section>
 

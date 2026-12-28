@@ -11,6 +11,19 @@ import VideoTutorialModal from "./VideoTutorialModal";
 // https://youtube.com/shorts/c2iUDQ4FVw0
 const ACTIVISION_TUTORIAL_VIDEO_ID = "c2iUDQ4FVw0";
 
+// Short con el paso a paso para vincular eFootball a un Konami ID —
+// https://youtube.com/shorts/FLQi8_2m_VQ
+const KONAMI_TUTORIAL_VIDEO_ID = "FLQi8_2m_VQ";
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M10 8.5l5 3.5-5 3.5v-7z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export default function GameSpecialNotice({ product }: { product: Product }) {
   const [tutorialOpen, setTutorialOpen] = useState(false);
 
@@ -30,10 +43,7 @@ export default function GameSpecialNotice({ product }: { product: Product }) {
             onClick={() => setTutorialOpen(true)}
             className="inline-flex items-center gap-2 bg-brand-primary hover:bg-brand-primaryDark text-white font-semibold text-sm rounded-full shadow-glow transition-colors pl-3 pr-4 py-2"
           >
-            <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M10 8.5l5 3.5-5 3.5v-7z" fill="currentColor" stroke="none" />
-            </svg>
+            <PlayIcon />
             Ver tutorial paso a paso
           </button>
         </div>
@@ -49,10 +59,32 @@ export default function GameSpecialNotice({ product }: { product: Product }) {
 
   if (product.requiresKonamiId) {
     return (
-      <div className="bg-brand-gold/10 border border-brand-gold/30 rounded-xl p-4 mb-4 text-sm text-yellow-100">
-        <strong className="text-brand-gold">⚠ Importante:</strong> Este servicio solo está
-        disponible para cuentas vinculadas a <strong>KONAMI ID</strong>.
-      </div>
+      <>
+        <div
+          role="note"
+          className="bg-brand-gold/10 border-2 border-brand-gold/50 rounded-xl p-4 mb-4 text-sm text-yellow-100 space-y-3"
+        >
+          <p>
+            <strong className="text-brand-gold">⚠ Importante:</strong> Para esta recarga tu cuenta
+            debe estar vinculada a un <strong className="text-white">Konami ID</strong>. Si no lo
+            está, la recarga no se puede procesar hasta que la vincules.
+          </p>
+          <button
+            type="button"
+            onClick={() => setTutorialOpen(true)}
+            className="inline-flex items-center gap-2 bg-brand-gold hover:brightness-110 text-black font-semibold text-sm rounded-full transition pl-3 pr-4 py-2"
+          >
+            <PlayIcon />
+            ¿Cómo vincular mi cuenta?
+          </button>
+        </div>
+        <VideoTutorialModal
+          open={tutorialOpen}
+          onClose={() => setTutorialOpen(false)}
+          videoId={KONAMI_TUTORIAL_VIDEO_ID}
+          title="Cómo vincular tu cuenta de eFootball a un Konami ID"
+        />
+      </>
     );
   }
 

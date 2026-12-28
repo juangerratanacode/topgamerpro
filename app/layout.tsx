@@ -8,6 +8,7 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ScrollMemory from "@/components/ScrollMemory";
 import FloatingHelpButton from "@/components/FloatingHelpButton";
+import TermsNotice from "@/components/TermsNotice";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import { CartProvider } from "@/lib/cartStore";
 import { CurrencyProvider } from "@/lib/currencyStore";
@@ -82,6 +83,7 @@ export default function RootLayout({
               <main className="flex-1">{children}</main>
               <Footer />
               <FloatingHelpButton />
+              <TermsNotice />
               <ServiceWorkerRegister />
               <Analytics />
               <MetaPixel />

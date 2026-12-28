@@ -28,6 +28,10 @@ interface CreateOrderBody {
   totalConverted?: number;
   pointsRedeemed?: number;
   turnstileToken?: string;
+  // El cliente marcó "Confirmo que mi cuenta de eFootball está vinculada a
+  // un Konami ID" (obligatorio si algún paquete es de un producto con
+  // requires_konami_id).
+  konamiConfirmed?: boolean;
 }
 
 // Crea un pedido nuevo: sube el comprobante (si vino) a Storage y guarda
@@ -147,7 +151,7 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
   const [variationsResult, userResult, receiptResult] = await Promise.all([
     supabaseAdmin
       .from("product_variations")
-      .select("id, price_usd, price_usd_paypal")
+      .select("id, price_usd, price_usd_paypal, products(requires_konami_id)")
       .in("id", variationIds.length > 0 ? variationIds : ["00000000-0000-0000-0000-000000000000"]),
     authToken ? supabaseAdmin.auth.getUser(authToken) : Promise.resolve(null),
     uploadReceipt(payment.receiptDataUrl),
@@ -180,6 +184,23 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
       { unitPriceUsd: Number(v.price_usd), unitPriceUsdPaypal: v.price_usd_paypal != null ? Number(v.price_usd_paypal) : undefined },
     ])
   );
+
+  // La casilla de Konami ID se valida aquí también, para que no se pueda
+  // saltar mandando el pedido directo a la API.
+  const needsKonami = (realVariations ?? []).some((v: any) => {
+    const product = Array.isArray(v.products) ? v.products[0] : v.products;
+    return product?.requires_konami_id === true;
+  });
+  if (needsKonami && body.konamiConfirmed !== true) {
+    return NextResponse.json(
+      {
+        error:
+          "Para recargar eFootball debes confirmar que tu cuenta está vinculada a un Konami ID. Marca la casilla antes de confirmar el pedido.",
+        code: "konami_required",
+      },
+      { status: 400 }
+    );
+  }
 
   const verifiedItems: CartItem[] = [];
   for (const item of items) {

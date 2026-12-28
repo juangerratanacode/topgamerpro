@@ -86,6 +86,18 @@ export default function CheckoutForm() {
   // aplica un límite de pedidos en su lugar.
   const [turnstileSkipped, setTurnstileSkipped] = useState(false);
 
+  // eFootball (productos con requiresKonamiId): el cliente debe confirmar
+  // que su cuenta está vinculada a un Konami ID. El servidor también lo
+  // exige; si responde que falta (ej. el catálogo aún no cargó aquí), se
+  // fuerza a mostrar la casilla.
+  const [konamiConfirmed, setKonamiConfirmed] = useState(false);
+  const [konamiForced, setKonamiForced] = useState(false);
+  const needsKonamiConfirm =
+    konamiForced ||
+    items.some(
+      (i) => products.find((p) => p.id === i.productId || p.slug === i.productSlug)?.requiresKonamiId
+    );
+
   // Los métodos disponibles dependen de la moneda que el cliente eligió en
   // el switcher del header: en Bs. solo Pago Móvil, en USD/COP Binance o
   // PayPal — así el cliente nunca ve un método que no aplica a su moneda.
@@ -220,7 +232,8 @@ export default function CheckoutForm() {
     reference.trim().length > 0 &&
     !validatePaymentReference(method, reference) &&
     (!receiptRequired || receiptFile !== null) &&
-    (!needsTurnstile || !!turnstileToken || turnstileSkipped);
+    (!needsTurnstile || !!turnstileToken || turnstileSkipped) &&
+    (!needsKonamiConfirm || konamiConfirmed);
 
   async function handleSubmit() {
     const refError = validatePaymentReference(method, reference);
@@ -234,6 +247,10 @@ export default function CheckoutForm() {
     }
     if (needsTurnstile && !turnstileToken && !turnstileSkipped) {
       alert("Completa la verificación antes de confirmar el pedido.");
+      return;
+    }
+    if (needsKonamiConfirm && !konamiConfirmed) {
+      alert("Para recargar eFootball debes confirmar que tu cuenta está vinculada a un Konami ID.");
       return;
     }
 
@@ -287,6 +304,7 @@ export default function CheckoutForm() {
           totalConverted: convertedSubtotal,
           pointsRedeemed: usePoints ? pointsToRedeem : 0,
           turnstileToken: needsTurnstile ? turnstileToken ?? undefined : undefined,
+          konamiConfirmed: needsKonamiConfirm ? konamiConfirmed : undefined,
         }),
         signal: timeoutController.signal,
       }).finally(() => clearTimeout(timeoutId));
@@ -296,6 +314,10 @@ export default function CheckoutForm() {
         // uno nuevo antes de reintentar.
         setTurnstileToken(null);
         turnstileRef.current?.reset();
+        if (data.code === "konami_required") {
+          setKonamiForced(true);
+          setKonamiConfirmed(false);
+        }
         alert(data.error ?? "No se pudo crear el pedido. Intenta de nuevo.");
         return;
       }
@@ -710,6 +732,26 @@ export default function CheckoutForm() {
                 WhatsApp con tu pedido ya redactado — solo tienes que darle enviar.
               </p>
             </div>
+
+            {needsKonamiConfirm && (
+              <label className="flex items-start gap-3 bg-brand-gold/10 border border-brand-gold/40 rounded-xl p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  required
+                  checked={konamiConfirmed}
+                  onChange={(e) => setKonamiConfirmed(e.target.checked)}
+                  className="w-5 h-5 mt-0.5 accent-brand-gold shrink-0"
+                />
+                <span className="text-sm text-yellow-100">
+                  Confirmo que mi cuenta de eFootball está vinculada a un{" "}
+                  <strong className="text-white">Konami ID</strong>.
+                  <span className="block text-xs text-brand-textMuted mt-1">
+                    Si no está vinculada, la recarga no se puede procesar hasta que la vincules y
+                    no aplica reembolso.
+                  </span>
+                </span>
+              </label>
+            )}
 
             {needsTurnstile && (
               <div className="flex justify-center">

@@ -2,7 +2,7 @@ export default function PoliticaReembolsoPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
       <h1 className="text-2xl font-extrabold mb-2">Política de Reembolso</h1>
-      <p className="text-xs text-brand-textMuted mb-8">Última actualización: agosto de 2026</p>
+      <p className="text-xs text-brand-textMuted mb-8">Última actualización: diciembre de 2026</p>
 
       <div className="space-y-6 text-sm text-brand-textMuted leading-relaxed">
         <section>
@@ -26,7 +26,25 @@ export default function PoliticaReembolsoPage() {
         </section>
 
         <section>
-          <h2 className="text-white font-bold mb-2">3. Casos aplicables para reembolso</h2>
+          <h2 className="text-white font-bold mb-2">3. eFootball: cuenta vinculada a Konami ID</h2>
+          <p>
+            Las recargas de eFootball solo pueden procesarse en cuentas vinculadas a un Konami ID.
+            Antes de pagar, el cliente debe confirmar que su cuenta cumple este requisito.
+          </p>
+          <ul className="list-disc list-inside mt-2 space-y-1">
+            <li>
+              Si el pago se realizó con una cuenta <strong className="text-white">sin vincular</strong> a
+              un Konami ID, <strong className="text-white">no aplica reembolso</strong>.
+            </li>
+            <li>
+              En ese caso el pago no se pierde: la recarga queda pendiente y se procesa en cuanto el
+              cliente vincule su cuenta a un Konami ID y nos avise.
+            </li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 className="text-white font-bold mb-2">4. Casos aplicables para reembolso</h2>
           <p>
             TopGamerPro garantizará el reembolso total o el reenvío inmediato de la recarga en los
             siguientes escenarios:
@@ -39,7 +57,7 @@ export default function PoliticaReembolsoPage() {
         </section>
 
         <section>
-          <h2 className="text-white font-bold mb-2">4. Gestión de solicitudes</h2>
+          <h2 className="text-white font-bold mb-2">5. Gestión de solicitudes</h2>
           <p>
             Para reportar un inconveniente, contáctenos vía WhatsApp o a través del portal de{" "}
             <a href="/soporte" className="text-brand-primary hover:underline">
@@ -51,7 +69,7 @@ export default function PoliticaReembolsoPage() {
         </section>
 
         <section>
-          <h2 className="text-white font-bold mb-2">5. Canales de reembolso</h2>
+          <h2 className="text-white font-bold mb-2">6. Canales de reembolso</h2>
           <p>
             Las devoluciones aprobadas se procesarán mediante el mismo método de pago utilizado en
             la compra original (Pago Móvil, Binance o PayPal), salvo acuerdo explícito en contrario
