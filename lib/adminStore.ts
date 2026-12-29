@@ -10,7 +10,7 @@ import { mockProducts as defaultProducts } from "./mockProducts";
 import type { Product, ProductVariation, GameFieldDef } from "./types";
 import { supabase } from "./supabaseClient";
 import { adminFetch } from "./adminFetch";
-import { dedupeProducts } from "./productUtils";
+import { dedupeProducts, isActiveVariation } from "./productUtils";
 
 // Antes de mandar nada al servidor, revisa si algún producto tiene dos
 // paquetes con la misma etiqueta (ej. dos "Nuevo paquete" sin renombrar).
@@ -64,7 +64,7 @@ export async function fetchProductsFromSupabase(): Promise<Product[] | null> {
       requiresKonamiId: row.requires_konami_id ?? undefined,
       relatedSlugs: row.related_slugs ?? [],
       fields: row.fields ?? [],
-      variations: (row.product_variations ?? []).map((v: any) => ({
+      variations: (row.product_variations ?? []).filter(isActiveVariation).map((v: any) => ({
         id: v.id,
         label: v.label,
         priceUsd: Number(v.price_usd),

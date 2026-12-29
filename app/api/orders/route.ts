@@ -8,6 +8,7 @@ import { sendTelegramOrderNotification } from "@/lib/telegramNotify";
 import { updateOrderStatus } from "@/lib/orderStatus";
 import { getNetPointsBalance, maxRedeemablePoints, pointsToUsd, POINTS_REDEMPTION_STEP } from "@/lib/loyalty";
 import { getCartTotalForMethod } from "@/lib/pricing";
+import { isActiveVariation } from "@/lib/productUtils";
 import { verifyTurnstileToken } from "@/lib/verifyTurnstile";
 import { unverifiedOrderLimitExceeded } from "@/lib/unverifiedOrderLimit";
 import type { CartItem, CustomerInfo, Currency, PaymentMethodId } from "@/lib/types";
@@ -151,7 +152,9 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
   const [variationsResult, userResult, receiptResult] = await Promise.all([
     supabaseAdmin
       .from("product_variations")
-      .select("id, price_usd, price_usd_paypal, products(requires_konami_id)")
+      // "*" (y no una lista de columnas) para leer archived_at sin romper el
+      // checkout si todavía no se corrió scripts/paquetes-archivados.sql.
+      .select("*, products(requires_konami_id)")
       .in("id", variationIds.length > 0 ? variationIds : ["00000000-0000-0000-0000-000000000000"]),
     authToken ? supabaseAdmin.auth.getUser(authToken) : Promise.resolve(null),
     uploadReceipt(payment.receiptDataUrl),
@@ -178,8 +181,11 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: variationsError.message }, { status: 500 });
   }
 
+  // Un paquete archivado ya no se vende: se trata igual que uno que no
+  // existe y el pedido se rechaza más abajo con "ya no está disponible".
+  const activeVariations = (realVariations ?? []).filter(isActiveVariation);
   const realPriceById = new Map(
-    (realVariations ?? []).map((v) => [
+    activeVariations.map((v) => [
       v.id,
       { unitPriceUsd: Number(v.price_usd), unitPriceUsdPaypal: v.price_usd_paypal != null ? Number(v.price_usd_paypal) : undefined },
     ])
@@ -187,7 +193,7 @@ async function handleCreateOrder(req: NextRequest): Promise<NextResponse> {
 
   // La casilla de Konami ID se valida aquí también, para que no se pueda
   // saltar mandando el pedido directo a la API.
-  const needsKonami = (realVariations ?? []).some((v: any) => {
+  const needsKonami = activeVariations.some((v: any) => {
     const product = Array.isArray(v.products) ? v.products[0] : v.products;
     return product?.requires_konami_id === true;
   });

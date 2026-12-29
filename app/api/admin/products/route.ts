@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireAdmin } from "@/lib/adminAuth";
-import { dedupeProducts } from "@/lib/productUtils";
+import { dedupeProducts, isActiveVariation } from "@/lib/productUtils";
 import type { Product } from "@/lib/types";
 import { revalidateCatalog } from "@/lib/revalidateCatalog";
 
@@ -46,7 +46,8 @@ export async function GET(req: NextRequest) {
     requiresDeviceSelection: row.requires_device_selection ?? undefined,
     deviceIcons: row.device_icons ?? undefined,
     fields: row.fields ?? [],
-    variations: (row.product_variations ?? []).map((v: any) => ({
+    // Los paquetes archivados no se muestran ni se pueden editar en el admin.
+    variations: (row.product_variations ?? []).filter(isActiveVariation).map((v: any) => ({
       id: v.id,
       label: v.label,
       priceUsd: Number(v.price_usd),
@@ -114,6 +115,7 @@ async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: S
   }
 
   const skippedDeletions: { product: string; id: string; reason: string }[] = [];
+  const archivedVariations: { product: string; id: string }[] = [];
   let costWarning: string | null = null;
 
   for (const [index, p] of products.entries()) {
@@ -152,8 +154,24 @@ async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: S
       return NextResponse.json({ error: error?.message ?? "Error guardando producto" }, { status: 500 });
     }
 
+    // select("*") y no una lista de columnas: así funciona igual antes y
+    // después de correr scripts/paquetes-archivados.sql (archived_at).
+    const { data: existingVariations } = await supabaseAdmin
+      .from("product_variations")
+      .select("*")
+      .eq("product_id", upserted.id);
+    const activeRows = (existingVariations ?? []).filter(isActiveVariation);
+    const archivedRows = (existingVariations ?? []).filter((v) => !isActiveVariation(v));
+    const archivedIds = new Set(archivedRows.map((v) => v.id as string));
+    const archivedIdByLabel = new Map(archivedRows.map((v) => [v.label as string, v.id as string]));
+
+    // Un paquete archivado nunca vuelve por un guardado: si una pestaña vieja
+    // del admin todavía lo tiene (con su id real), se ignora.
     const variationsByLabel = new Map<string, (typeof p.variations)[number]>();
-    for (const v of p.variations) variationsByLabel.set(v.label.trim().toLowerCase(), v);
+    for (const v of p.variations) {
+      if (archivedIds.has(v.id)) continue;
+      variationsByLabel.set(v.label.trim().toLowerCase(), v);
+    }
     const dedupedVariations = Array.from(variationsByLabel.values());
 
     // Antes esto era "borrar todo lo que tenga este producto, después
@@ -170,11 +188,9 @@ async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: S
     // puntual falla por tener pedidos reales, se omite ese paquete en vez
     // de tumbar el guardado entero, y se avisa en la respuesta.
     const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const { data: existingVariations } = await supabaseAdmin
-      .from("product_variations")
-      .select("id")
-      .eq("product_id", upserted.id);
-    const existingIds = new Set((existingVariations ?? []).map((v) => v.id as string));
+    // Solo los paquetes activos cuentan como "existentes": los archivados no
+    // se actualizan ni se intentan borrar de nuevo.
+    const existingIds = new Set(activeRows.map((v) => v.id as string));
 
     const toUpdate = dedupedVariations.filter((v) => UUID_RE.test(v.id) && existingIds.has(v.id));
     const toInsert = dedupedVariations.filter((v) => !UUID_RE.test(v.id) || !existingIds.has(v.id));
@@ -198,6 +214,17 @@ async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: S
           .update(row)
           .eq("id", v.id);
         if (updError) return NextResponse.json({ error: updError.message }, { status: 500 });
+      } else if (toInsert.includes(v) && archivedIdByLabel.has(v.label)) {
+        // El admin creó un paquete NUEVO con el mismo nombre exacto que uno
+        // archivado: la base no admite dos con el mismo nombre en un juego,
+        // así que se reactiva esa fila con los datos nuevos en vez de
+        // duplicarla. Los pedidos viejos no cambian: guardan su propio
+        // nombre, precio y costo.
+        const { error: restoreError } = await supabaseAdmin
+          .from("product_variations")
+          .update({ ...row, archived_at: null })
+          .eq("id", archivedIdByLabel.get(v.label)!);
+        if (restoreError) return NextResponse.json({ error: restoreError.message }, { status: 500 });
       } else if (toInsert.includes(v)) {
         const { error: insError } = await supabaseAdmin
           .from("product_variations")
@@ -229,11 +256,14 @@ async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: S
     // Costos base: se guardan aparte en variation_costs (privada). Se
     // resuelven los ids reales por etiqueta porque los paquetes recién
     // insertados todavía no tenían id definitivo en el cliente.
-    const { data: finalVars } = await supabaseAdmin
+    const { data: finalVarsRaw } = await supabaseAdmin
       .from("product_variations")
-      .select("id, label")
+      .select("*")
       .eq("product_id", upserted.id);
-    const idByLabel = new Map((finalVars ?? []).map((fv: any) => [String(fv.label).trim().toLowerCase(), fv.id as string]));
+    // Los costos de un paquete archivado no se tocan: los pedidos viejos sin
+    // foto de costo los siguen usando para calcular la ganancia.
+    const finalVars = (finalVarsRaw ?? []).filter(isActiveVariation);
+    const idByLabel = new Map(finalVars.map((fv: any) => [String(fv.label).trim().toLowerCase(), fv.id as string]));
     const costUpserts: { variation_id: string; cost_usd: number; updated_at: string }[] = [];
     const costClears: string[] = [];
     for (const v of dedupedVariations) {
@@ -255,6 +285,25 @@ async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: S
 
     for (const id of idsToRemove) {
       const { error: delError } = await supabaseAdmin.from("product_variations").delete().eq("id", id);
+      // 23503 = el paquete tiene pedidos (order_items lo referencia): no se
+      // borra, se archiva. Desaparece de la tienda y del admin, pero los
+      // pedidos viejos conservan su nombre, precio y costo.
+      if (delError?.code === "23503") {
+        const { error: archiveError } = await supabaseAdmin
+          .from("product_variations")
+          .update({ archived_at: new Date().toISOString() })
+          .eq("id", id);
+        if (!archiveError) {
+          archivedVariations.push({ product: p.name, id });
+          continue;
+        }
+        skippedDeletions.push({
+          product: p.name,
+          id,
+          reason: `Tiene pedidos y no se pudo archivar (¿ya corriste scripts/paquetes-archivados.sql?): ${archiveError.message}`,
+        });
+        continue;
+      }
       if (delError) {
         // No se pudo borrar (típicamente: tiene pedidos reales asociados).
         // Se deja el paquete en la base en vez de fallar todo el guardado
@@ -268,6 +317,7 @@ async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: S
   return NextResponse.json({
     ok: true,
     ...(costWarning && { costWarning }),
+    ...(archivedVariations.length > 0 && { archivedVariations }),
     ...(skippedDeletions.length > 0 && {
       warning: `No se pudieron eliminar ${skippedDeletions.length} paquete(s) porque tienen pedidos asociados.`,
       skippedDeletions,

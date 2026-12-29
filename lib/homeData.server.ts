@@ -8,6 +8,7 @@
 // lib/supabasePublicServer.ts. Esto es justo lo que hace que el home no
 // bloquee cada visita esperando a Supabase.
 import { supabasePublicServer as supabase } from "./supabasePublicServer";
+import { isActiveVariation } from "./productUtils";
 import { DEFAULT_BANNERS, type Banner } from "./bannersStore";
 import type { Product } from "./types";
 
@@ -66,7 +67,7 @@ async function fetchProductsServer(): Promise<Product[]> {
     requiresActivisionLink: row.requires_activision_link ?? undefined,
     requiresKonamiId: row.requires_konami_id ?? undefined,
     fields: row.fields ?? [],
-    variations: (row.product_variations ?? []).map((v: any) => ({
+    variations: (row.product_variations ?? []).filter(isActiveVariation).map((v: any) => ({
       id: v.id,
       label: v.label,
       priceUsd: Number(v.price_usd),

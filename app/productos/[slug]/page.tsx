@@ -6,7 +6,7 @@ import RelatedProducts from "@/components/RelatedProducts";
 // Cliente dedicado con ISR (30s) en vez de no-store — ver el comentario en
 // lib/supabasePublicServer.ts.
 import { supabasePublicServer as supabase } from "@/lib/supabasePublicServer";
-import { dedupeVariations } from "@/lib/productUtils";
+import { dedupeVariations, isActiveVariation } from "@/lib/productUtils";
 import { fetchProductSlugsServer } from "@/lib/homeData.server";
 import type { Product } from "@/lib/types";
 
@@ -47,6 +47,7 @@ function mapProductRow(row: any): Product {
     fields: row.fields ?? [],
     variations: dedupeVariations(
       (row.product_variations ?? [])
+        .filter(isActiveVariation)
         .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
         .map((v: any) => ({
           id: v.id,
