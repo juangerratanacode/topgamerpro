@@ -7,6 +7,7 @@ import RelatedProducts from "@/components/RelatedProducts";
 // lib/supabasePublicServer.ts.
 import { supabasePublicServer as supabase } from "@/lib/supabasePublicServer";
 import { dedupeVariations } from "@/lib/productUtils";
+import { fetchProductSlugsServer } from "@/lib/homeData.server";
 import type { Product } from "@/lib/types";
 
 // 30 (antes 0): revalidate=0 bloqueaba CADA visita a una página de
@@ -16,6 +17,18 @@ import type { Product } from "@/lib/types";
 // número que lib/supabasePublicServer.ts usa en su fetch interno, para que
 // ambos respeten la misma ventana de 30s en vez de pisarse.
 export const revalidate = 30;
+
+// Sin generateStaticParams, Next trataba esta ruta como 100% dinámica y la
+// ignoraba el revalidate de arriba: cada visita (y cada bot) armaba la
+// página de cero contra Supabase. Con esto queda cacheada (ISR); los juegos
+// nuevos se generan en su primera visita (dynamicParams) y cada guardado
+// del admin borra la caché al instante (lib/revalidateCatalog.ts).
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  const rows = await fetchProductSlugsServer();
+  return rows.map((p) => ({ slug: p.slug }));
+}
 
 function mapProductRow(row: any): Product {
   return {

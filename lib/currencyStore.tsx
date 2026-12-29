@@ -10,6 +10,8 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback } f
 import type { Currency } from "./types";
 import { getPaypalPrice } from "./pricing";
 import { adminFetch } from "./adminFetch";
+import { useAuth } from "./authStore";
+import { loadPaymentSettings, refreshPaymentSettings, subscribePaymentSettings } from "./paymentSettingsStore";
 
 const STORAGE_KEY = "pitanga_currency_v1";
 
@@ -81,15 +83,34 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
     setRates(loaded.rates);
     setHydrated(true);
 
-    fetch("/api/admin/payment-settings", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.exchangeRates) {
-          setRates((prev) => ({ ...prev, ...data.exchangeRates }));
-        }
-      })
-      .catch(() => {});
+    // Misma petición compartida que usa usePaymentSettings (ver
+    // lib/paymentSettingsStore.ts): 1 llamada por carga en vez de 3.
+    const unsubscribe = subscribePaymentSettings((snap) => {
+      // Si el admin está escribiendo una tasa que todavía no se guardó, no
+      // se la pisamos con la del servidor.
+      if (saveTimer.current) return;
+      if (snap.exchangeRates) {
+        const fresh = snap.exchangeRates;
+        setRates((prev) => ({ ...prev, ...fresh }));
+      }
+    });
+    loadPaymentSettings();
+    return unsubscribe;
   }, []);
+
+  // Cuando cambia la sesión (alguien inicia o cierra sesión) se vuelven a
+  // pedir la tasa y los datos de pago. La primera vez que se conoce la
+  // sesión no cuenta como cambio, para no repetir la petición de la carga.
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?.id ?? null;
+  const lastUserId = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (authLoading) return;
+    if (lastUserId.current !== undefined && lastUserId.current !== userId) {
+      refreshPaymentSettings();
+    }
+    lastUserId.current = userId;
+  }, [authLoading, userId]);
 
   useEffect(() => {
     if (hydrated) {
@@ -105,11 +126,16 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
       // al servidor en cada tecla — solo cuando se queda quieto un rato.
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
+        saveTimer.current = null;
         adminFetch("/api/admin/payment-settings", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ exchangeRates: next }),
-        }).catch(() => {});
+        })
+          .then((res) => {
+            if (res.ok) refreshPaymentSettings();
+          })
+          .catch(() => {});
       }, 600);
       return next;
     });

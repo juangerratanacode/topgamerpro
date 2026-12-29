@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireAdmin } from "@/lib/adminAuth";
 import { dedupeProducts } from "@/lib/productUtils";
 import type { Product } from "@/lib/types";
+import { revalidateCatalog } from "@/lib/revalidateCatalog";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -63,7 +64,20 @@ export async function GET(req: NextRequest) {
 
 // Reemplazo completo del catálogo (mismo patrón que el localStorage
 // original: el admin edita en memoria y esto persiste el array entero).
+//
+// Las páginas públicas del catálogo están cacheadas: en cuanto este guardado
+// toca la base (aunque falle a la mitad) se borra esa caché, para que el
+// cambio se vea al instante en el sitio público.
 export async function PUT(req: NextRequest) {
+  const touched = { wrote: false, slugs: new Set<string>() };
+  try {
+    return await saveCatalog(req, touched);
+  } finally {
+    if (touched.wrote) revalidateCatalog(touched.slugs);
+  }
+}
+
+async function saveCatalog(req: NextRequest, touched: { wrote: boolean; slugs: Set<string> }) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return NextResponse.json({ error: "No autorizado" }, { status: auth.status });
   if (!supabaseAdmin) return NextResponse.json({ error: "Supabase no configurado" }, { status: 500 });
@@ -87,7 +101,14 @@ export async function PUT(req: NextRequest) {
   // slugs que ya no están en el array recibido => se borraron en el admin
   const { data: existing } = await supabaseAdmin.from("products").select("id, slug");
   const incomingSlugs = new Set(products.map((p) => p.slug));
-  const toDelete = (existing ?? []).filter((e) => !incomingSlugs.has(e.slug)).map((e) => e.id);
+  const deletedRows = (existing ?? []).filter((e) => !incomingSlugs.has(e.slug));
+  const toDelete = deletedRows.map((e) => e.id);
+
+  // Desde acá se escribe en la base: hay que revalidar las páginas
+  // públicas pase lo que pase (incluidos los productos borrados).
+  touched.wrote = true;
+  for (const slug of incomingSlugs) touched.slugs.add(slug);
+  for (const row of deletedRows) touched.slugs.add(row.slug);
   if (toDelete.length > 0) {
     await supabaseAdmin.from("products").delete().in("id", toDelete);
   }

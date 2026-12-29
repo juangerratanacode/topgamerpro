@@ -27,9 +27,14 @@ const nextConfig = {
     // tarde. Con esto, volver atrás usa la versión ya en caché del cliente
     // (instantánea) en vez de re-fetchear, dándole tiempo real al scroll
     // para restaurarse antes de que el usuario note el salto.
+    //
+    // static 30 (antes 180): las páginas de producto ahora están cacheadas
+    // (ISR) y cuentan como "static" acá. Con 180, un cliente que ya venía
+    // navegando podía ver un precio de hasta 3 min atrás; con 30 queda
+    // igual que antes de cachearlas.
     staleTimes: {
       dynamic: 30,
-      static: 180,
+      static: 30,
     },
   },
 };

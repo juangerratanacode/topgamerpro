@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireAdmin } from "@/lib/adminAuth";
+import { revalidateCatalog } from "@/lib/revalidateCatalog";
 
 // Sin esto, Next.js puede optimizar esta ruta como estática (el GET no usa
 // ninguna API "dinámica" a su criterio) y en ese caso el PUT deja de
@@ -46,6 +47,18 @@ export async function PUT(req: NextRequest) {
 
   const { banners } = (await req.json()) as { banners: Banner[] };
   if (!Array.isArray(banners)) return NextResponse.json({ error: "Body inválido" }, { status: 400 });
+
+  try {
+    return await replaceBanners(banners);
+  } finally {
+    // Los banners salen en el inicio cacheado: se borra esa caché siempre
+    // que se haya tocado la tabla, para que el cambio se vea al instante.
+    revalidateCatalog();
+  }
+}
+
+async function replaceBanners(banners: Banner[]) {
+  if (!supabaseAdmin) return NextResponse.json({ error: "Supabase no configurado" }, { status: 500 });
 
   await supabaseAdmin.from("banners").delete().neq("id", "00000000-0000-0000-0000-000000000000");
 

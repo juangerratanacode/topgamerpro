@@ -23,16 +23,64 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   whatsapp: { pedidos: WHATSAPP_NUMBER },
 };
 
-async function fetchSettings(): Promise<PaymentSettings> {
+export interface PaymentSettingsSnapshot {
+  settings: PaymentSettings;
+  // null si la respuesta no trajo tasas (o falló): quien la use se queda
+  // con lo que ya tenía.
+  exchangeRates: Record<string, number> | null;
+}
+
+async function fetchSnapshot(): Promise<PaymentSettingsSnapshot> {
   try {
     const res = await fetch("/api/admin/payment-settings", { cache: "no-store" });
-    if (!res.ok) return DEFAULT_PAYMENT_SETTINGS;
+    if (!res.ok) return { settings: DEFAULT_PAYMENT_SETTINGS, exchangeRates: null };
     const data = await res.json();
-    if (!data.settings) return DEFAULT_PAYMENT_SETTINGS;
-    return { ...DEFAULT_PAYMENT_SETTINGS, ...data.settings };
+    return {
+      settings: data.settings ? { ...DEFAULT_PAYMENT_SETTINGS, ...data.settings } : DEFAULT_PAYMENT_SETTINGS,
+      exchangeRates: data.exchangeRates && typeof data.exchangeRates === "object" ? data.exchangeRates : null,
+    };
   } catch {
-    return DEFAULT_PAYMENT_SETTINGS;
+    return { settings: DEFAULT_PAYMENT_SETTINGS, exchangeRates: null };
   }
+}
+
+// Una sola petición compartida: CurrencyProvider y cada usePaymentSettings
+// (el Header monta dos CurrencySwitcher) se enganchan a la misma mientras
+// está en vuelo, así cada carga de página hace 1 llamada en vez de 3. No se
+// guarda el resultado: quien monte después (ej. al entrar al checkout) pide
+// datos frescos, igual que antes. Sin caché de CDN ni retraso.
+let inflight: Promise<PaymentSettingsSnapshot> | null = null;
+let generation = 0;
+const listeners = new Set<(snap: PaymentSettingsSnapshot) => void>();
+
+export function loadPaymentSettings(): Promise<PaymentSettingsSnapshot> {
+  if (!inflight) {
+    const gen = generation;
+    const p = fetchSnapshot();
+    inflight = p;
+    p.then((snap) => {
+      if (inflight === p) inflight = null;
+      // Si mientras tanto se pidió un refresh, esta respuesta ya es vieja.
+      if (gen === generation) listeners.forEach((l) => l(snap));
+    });
+  }
+  return inflight;
+}
+
+// Descarta lo que esté en vuelo y vuelve a pedir; el resultado nuevo les
+// llega a todos los componentes montados. Se llama al guardar algo en el
+// admin y cuando cambia la sesión.
+export function refreshPaymentSettings(): Promise<PaymentSettingsSnapshot> {
+  generation++;
+  inflight = null;
+  return loadPaymentSettings();
+}
+
+export function subscribePaymentSettings(listener: (snap: PaymentSettingsSnapshot) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 async function persistSettings(settings: PaymentSettings): Promise<string | null> {
@@ -42,7 +90,10 @@ async function persistSettings(settings: PaymentSettings): Promise<string | null
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ settings }),
     });
-    if (res.ok) return null;
+    if (res.ok) {
+      refreshPaymentSettings();
+      return null;
+    }
     const body = await res.json().catch(() => null);
     return body?.error ?? `Error ${res.status} al guardar.`;
   } catch {
@@ -58,10 +109,13 @@ export function usePaymentSettings() {
   const [saveErrorText, setSaveErrorText] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchSettings().then((s) => {
-      setSettings(s);
+    const apply = (snap: PaymentSettingsSnapshot) => {
+      setSettings(snap.settings);
       setHydrated(true);
-    });
+    };
+    const unsubscribe = subscribePaymentSettings(apply);
+    loadPaymentSettings();
+    return unsubscribe;
   }, []);
 
   const save = useCallback(async () => {
@@ -81,5 +135,5 @@ export function usePaymentSettings() {
 }
 
 export async function readPaymentSettings(): Promise<PaymentSettings> {
-  return fetchSettings();
+  return (await loadPaymentSettings()).settings;
 }
