@@ -2,11 +2,15 @@
 
 const TRUST_ITEMS = [
   {
-    label: "4.8/5 en +500 recargas",
-    hint: "Valoración promedio de clientes",
+    // Cifra indicada por el dueño (29/12/2026): más de mil recargas en
+    // total, contando las ventas fuera de la web (en la base de la web hay
+    // 200 pedidos confirmados a esa fecha).
+    label: "+1.000 recargas entregadas",
+    hint: undefined as string | undefined,
     icon: (
-      <svg viewBox="0 0 24 24" className="w-5 h-5 fill-brand-gold">
-        <path d="M12 2.5l2.9 6.06 6.6.83-4.85 4.6 1.28 6.6L12 17.2l-5.93 3.4 1.28-6.6-4.85-4.6 6.6-.83L12 2.5z" />
+      <svg viewBox="0 0 24 24" className="w-5 h-5 stroke-brand-gold" fill="none" strokeWidth="2">
+        <path d="M21 8l-9-5-9 5 9 5 9-5z" strokeLinejoin="round" />
+        <path d="M3 8v8l9 5 9-5V8M12 13v8" strokeLinejoin="round" />
       </svg>
     ),
   },
@@ -32,9 +36,8 @@ const TRUST_ITEMS = [
   },
 ];
 
-// Franja de confianza entre el carrusel de banners y el catálogo — refuerza
-// credibilidad (valoración, velocidad, seguridad del pago) justo antes de
-// que el cliente empiece a elegir juego.
+// Franja de confianza (recargas entregadas, verificación del pago, entrega)
+// entre el catálogo y las preguntas frecuentes.
 export default function TrustSection() {
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">

@@ -68,7 +68,7 @@ export default function CatalogSection({ products: productsProp, hydrated: hydra
   if (!hydrated) return <CatalogSkeleton />;
 
   return (
-    <section id="catalogo" className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+    <section id="catalogo" className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 pb-12 sm:pt-6">
       <div className="flex items-center gap-3 mb-6">
         <span className="w-1.5 h-6 bg-brand-primary rounded-full" />
         <h2 className="text-xl sm:text-2xl font-extrabold">

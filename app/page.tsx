@@ -5,7 +5,7 @@ import TrustSection from "@/components/TrustSection";
 import CatalogSection from "@/components/CatalogSection";
 import CatalogSkeleton from "@/components/CatalogSkeleton";
 import HomeSection from "@/components/HomeSection";
-import ReviewsCarousel from "@/components/ReviewsCarousel";
+import WhatsAppReviewsCarousel from "@/components/WhatsAppReviewsCarousel";
 import { getHomeData } from "@/lib/homeData.server";
 
 // Server Component: los datos ya vienen resueltos en el HTML que manda el
@@ -31,7 +31,7 @@ export default async function HomePage() {
       </HomeSection>
 
       <HomeSection delay={0.04}>
-        <TrustSection />
+        <WhatsAppReviewsCarousel />
       </HomeSection>
 
       <HomeSection delay={0.08}>
@@ -41,7 +41,7 @@ export default async function HomePage() {
       </HomeSection>
 
       <HomeSection delay={0.16}>
-        <ReviewsCarousel />
+        <TrustSection />
       </HomeSection>
 
       <HomeSection delay={0.24}>
