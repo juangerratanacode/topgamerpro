@@ -59,9 +59,9 @@ function ReviewCard({
           decoding="async"
           draggable={false}
           // Alineada abajo, pero dejando fuera la barra de "Mensaje" y la del
-          // teléfono (~9 % final de la captura): así el espacio se usa en el
-          // agradecimiento del cliente.
-          className="w-full h-full object-cover object-[50%_86%] sm:object-[50%_87%] select-none"
+          // teléfono (~9 % final de la captura de 1000x2047): así el espacio
+          // se usa en el agradecimiento del cliente.
+          className="w-full h-full object-cover object-[50%_84%] select-none"
         />
         {/* Lupa: indica que se puede tocar para ver la captura completa. */}
         <span
@@ -107,23 +107,28 @@ function Lightbox({ review, onClose }: { review: HomeReview; onClose: () => void
     };
   }, [onClose]);
 
+  // Capas: el visor va por encima de todo el sitio (incluida la pantalla de
+  // mantenimiento, z-9999, y el botón flotante "Cómo Recargar") y la X por
+  // encima del visor. La X está fija en la esquina de la PANTALLA, respetando
+  // el área segura del teléfono, y la imagen deja libre esa franja de arriba
+  // (y nunca pasa de 100dvh - 140px), así que la X nunca tapa la captura.
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`Conversación de WhatsApp con ${review.name}`}
       onClick={onClose}
-      className="fixed inset-0 z-[90] bg-black/90 flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-[10000] bg-black/90 flex flex-col items-center justify-center px-3 sm:px-6 pt-[calc(env(safe-area-inset-top)+72px)] pb-[calc(env(safe-area-inset-bottom)+12px)]"
     >
       <button
         ref={closeRef}
         type="button"
         onClick={onClose}
         aria-label="Cerrar"
-        className="absolute top-3 right-3 sm:top-5 sm:right-5 w-11 h-11 rounded-full bg-brand-surface/90 border border-brand-border text-white flex items-center justify-center hover:border-brand-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+        className="fixed z-[10001] top-[calc(env(safe-area-inset-top)+12px)] right-[calc(env(safe-area-inset-right)+12px)] w-12 h-12 rounded-full bg-white text-black shadow-[0_4px_16px_rgba(0,0,0,0.6)] ring-1 ring-black/10 flex items-center justify-center hover:bg-white/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary"
       >
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 6l12 12M18 6L6 18" />
+        <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M6 6l12 12M18 6L6 18" />
         </svg>
       </button>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -133,8 +138,9 @@ function Lightbox({ review, onClose }: { review: HomeReview; onClose: () => void
         width={review.width}
         height={review.height}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-full max-w-full w-auto h-auto object-contain rounded-xl"
+        className="block w-auto h-auto max-w-full max-h-[calc(100vh-140px)] supports-[height:100dvh]:max-h-[calc(100dvh-140px)] object-contain rounded-xl"
       />
+      <p className="mt-2 text-xs text-white/70 select-none">Toca fuera para cerrar</p>
     </div>,
     document.body
   );

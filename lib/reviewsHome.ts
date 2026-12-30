@@ -18,7 +18,7 @@ export interface HomeReview {
 }
 
 const W = 1000;
-const H = 2175;
+const H = 2047; // capturas sin la barra de estado (hora y batería)
 
 function review(name: string, game: string, file: string): HomeReview {
   return {
