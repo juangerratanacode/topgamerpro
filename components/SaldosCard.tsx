@@ -21,6 +21,12 @@ const when = (iso: string) =>
 const inputCls = "block w-full min-w-0 min-h-[44px] bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-base sm:text-sm text-white";
 const btn = "min-h-[44px] rounded-lg px-4 text-sm font-semibold";
 
+// Logos solo del panel admin (public/admin/), dentro de un recuadro blanco.
+const LOGOS = {
+  binance: { src: "/admin/logodebinance.svg", alt: "Logo de Binance", cls: "scale-[2]" }, // el SVG trae mucho margen
+  bs: { src: "/admin/logodebnc.png", alt: "Logo de BNC", cls: "" },
+} as const;
+
 function Cuenta({
   titulo,
   cuenta,
@@ -56,7 +62,20 @@ function Cuenta({
 
   return (
     <div className="min-w-0 rounded-xl border border-brand-border bg-brand-surfaceLight p-4" data-testid={`saldo-${cuenta}`}>
-      <p className="text-xs font-semibold text-brand-textMuted">{titulo}</p>
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className="shrink-0 flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-white p-1">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={LOGOS[cuenta].src}
+            alt={LOGOS[cuenta].alt}
+            width={28}
+            height={28}
+            className={clsx("h-7 w-7 rounded-md object-contain", LOGOS[cuenta].cls)}
+            data-testid={`saldo-${cuenta}-logo`}
+          />
+        </span>
+        <p className="min-w-0 text-xs font-semibold text-brand-textMuted break-words">{titulo}</p>
+      </div>
       {saldo ? (
         <>
           <p className="mt-1 text-2xl sm:text-3xl font-black tabular-nums break-words" data-testid={`saldo-${cuenta}-monto`}>
@@ -230,7 +249,7 @@ export default function SaldosCard({
               onSaved={saldos.refresh}
             />
             <Cuenta
-              titulo="Bolívares"
+              titulo="Bolívares · BNC"
               cuenta="bs"
               saldo={saldos.bs}
               estimado={eBs ? eBs.estimado : null}
