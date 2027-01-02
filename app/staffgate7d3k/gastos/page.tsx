@@ -52,15 +52,15 @@ export default function GastosPage() {
     return shiftPeriod(base, offset);
   }, [kind, offset]);
 
-  const summary = useMemo(() => netSummary(orders, g.registros, period), [orders, g.registros, period]);
+  const summary = useMemo(() => netSummary(orders, g.registros, period, saldos.cambios), [orders, g.registros, period, saldos.cambios]);
 
   // Vista semanal: los 7 días (lunes a domingo) con el mismo cálculo.
   const weekDays = useMemo(
     () =>
       period.kind === "week"
-        ? Array.from({ length: 7 }, (_, i) => netSummary(orders, g.registros, dayPeriod(addDays(period.start, i))))
+        ? Array.from({ length: 7 }, (_, i) => netSummary(orders, g.registros, dayPeriod(addDays(period.start, i)), saldos.cambios))
         : [],
-    [orders, g.registros, period]
+    [orders, g.registros, period, saldos.cambios]
   );
 
   // Fecha por defecto del formulario: el día elegido (vista Día), o hoy si cae
@@ -84,10 +84,10 @@ export default function GastosPage() {
     const w0 = weekPeriod(new Date());
     const m0 = monthPeriod(new Date());
     return {
-      weeks: Array.from({ length: 8 }, (_, i) => netSummary(orders, g.registros, shiftPeriod(w0, -i))),
-      months: Array.from({ length: 6 }, (_, i) => netSummary(orders, g.registros, shiftPeriod(m0, -i))),
+      weeks: Array.from({ length: 8 }, (_, i) => netSummary(orders, g.registros, shiftPeriod(w0, -i), saldos.cambios)),
+      months: Array.from({ length: 6 }, (_, i) => netSummary(orders, g.registros, shiftPeriod(m0, -i), saldos.cambios)),
     };
-  }, [orders, g.registros]);
+  }, [orders, g.registros, saldos.cambios]);
 
   if (!hydrated || !g.loaded) {
     return <div className="max-w-5xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
@@ -97,8 +97,8 @@ export default function GastosPage() {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
       <h1 className="text-2xl font-extrabold mb-2">Gastos y ganancia neta</h1>
       <p className="text-sm text-brand-textMuted mb-6">
-        Ganancia neta = ganancia de los pedidos confirmados − comisiones de Binance − otros gastos. Los gastos fijos no
-        se restan.
+        Ganancia neta = ganancia de los pedidos confirmados − comisiones de Binance − otros gastos − costo del cambio
+        Bs → USD. Los gastos fijos no se restan.
       </p>
 
       {g.error && (
@@ -212,6 +212,7 @@ export default function GastosPage() {
       <SaldosCard saldos={saldos} orders={orders} registros={g.registros} className="mb-6" />
       <CambiosBsBinance
         cambios={saldos.cambios}
+        period={period}
         disabled={!saldos.loaded || saldos.missingTables}
         missingTables={saldos.missingTables}
         onChanged={saldos.refresh}
@@ -253,6 +254,12 @@ function Breakdown({ s }: { s: NetSummary }) {
         <Row label="Ganancia bruta" value={s.gananciaBruta} strong />
         <Row label="Comisiones de Binance" value={s.comisiones} negative muted />
         <Row label="Otros gastos" value={s.otrosGastos} negative muted />
+        <div className="flex items-start justify-between gap-3 py-1.5" data-testid="row-costo-cambio">
+          <span className="min-w-0 break-words text-brand-textMuted">Costo del cambio Bs → USD</span>
+          <span className={clsx("shrink-0 tabular-nums font-semibold", s.costoCambio < -0.005 ? "text-brand-green" : "text-red-300")}>
+            {s.costoCambio < -0.005 ? `+$${(-s.costoCambio).toFixed(2)}` : s.costoCambio > 0.005 ? `−$${s.costoCambio.toFixed(2)}` : "$0.00"}
+          </span>
+        </div>
         <Row label="Ganancia neta" value={s.gananciaNeta} strong />
         <div className="flex items-start justify-between gap-3 pt-1 text-brand-textMuted">
           <span className="min-w-0 break-words">Porcentaje (ganancia neta ÷ ventas)</span>
@@ -303,10 +310,13 @@ function WeekDaysTable({ days, total }: { days: NetSummary[]; total: NetSummary 
     { key: "gananciaBruta", label: "Ganancia bruta" },
     { key: "comisiones", label: "Comisiones", neg: true },
     { key: "otrosGastos", label: "Otros gastos", neg: true },
+    { key: "costoCambio", label: "Costo cambio", neg: true },
     { key: "gananciaNeta", label: "Ganancia neta" },
   ];
   const cell = (s: NetSummary, c: (typeof cols)[number]) => {
     const v = s[c.key] as number;
+    // costo del cambio negativo = ganancia por cambio: se muestra como suma
+    if (c.key === "costoCambio" && v < -0.005) return `+$${(-v).toFixed(2)}`;
     return c.neg && v > 0 ? `−$${v.toFixed(2)}` : usd(v);
   };
   const todayK = dayKey(new Date());
@@ -315,7 +325,7 @@ function WeekDaysTable({ days, total }: { days: NetSummary[]; total: NetSummary 
     <section className={clsx(cardCls, "mb-6")} data-testid="week-days">
       <h2 className="font-bold text-sm mb-1">Día por día</h2>
       <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Ganancia neta del día = ganancia bruta − comisiones − otros gastos. La fila &quot;Semana&quot; es la suma de los 7 días.
+        Ganancia neta del día = ganancia bruta − comisiones − otros gastos − costo del cambio. La fila &quot;Semana&quot; es la suma de los 7 días.
       </p>
       {/* escritorio */}
       <div className="hidden md:block">

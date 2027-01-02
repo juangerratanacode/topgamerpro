@@ -17,7 +17,8 @@ export async function GET(req: NextRequest) {
     a.db.from("saldos").select("id, cuenta, monto, estimado, creado").eq("cuenta", "bs").order("creado", { ascending: false }).limit(1),
     a.db
       .from("binance_cambios")
-      .select("id, fecha, bs_enviados, usd_recibidos, nota, creado")
+      // "*": funciona antes y después de correr scripts/cambios-detalle.sql.
+      .select("*")
       .order("fecha", { ascending: false })
       .order("creado", { ascending: false }),
   ]);
@@ -31,6 +32,13 @@ export async function GET(req: NextRequest) {
         fecha: r.fecha,
         bsEnviados: Number(r.bs_enviados),
         usdRecibidos: Number(r.usd_recibidos),
+        fechaHora: r.fecha_hora ?? null,
+        comisionBs: r.comision_bs != null ? Number(r.comision_bs) : 0,
+        tasaPanel: r.tasa_panel != null ? Number(r.tasa_panel) : null,
+        referencia: r.referencia ?? null,
+        valorPanelUsd: r.valor_panel_usd != null ? Number(r.valor_panel_usd) : null,
+        comisionUsd: r.comision_usd != null ? Number(r.comision_usd) : null,
+        costoCambioUsd: r.costo_cambio_usd != null ? Number(r.costo_cambio_usd) : null,
         nota: r.nota,
         creado: r.creado,
       })),

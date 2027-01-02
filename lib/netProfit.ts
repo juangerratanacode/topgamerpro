@@ -2,7 +2,9 @@
 // pestaña Gastos y el Resumen.
 //
 // ganancia neta = ganancia bruta de los pedidos (ventas confirmadas − costo de
-//                 los paquetes) − comisiones de Binance − otros gastos.
+//                 los paquetes) − comisiones de Binance − otros gastos
+//                 − costo del cambio Bs → USD (costo del cambio + comisión del banco;
+//                 si el cambio dio ganancia, suma).
 // Los gastos fijos (Vercel, Supabase…) NO se restan: son solo una lista de referencia.
 // "Binance: dinero metido" tampoco resta (es control de saldo).
 //
@@ -42,6 +44,13 @@ export interface GastoRegistro {
   montoOriginal?: number | null;
   tasa?: number | null;
   creado?: string | null; // cuándo se anotó (para los saldos estimados)
+}
+
+// Lo que un cambio de Bs a Binance le resta a la ganancia (ver lib/saldos.ts).
+export interface CambioNeto {
+  fecha: string; // YYYY-MM-DD local
+  costoCambioUsd?: number | null;
+  comisionUsd?: number | null;
 }
 
 export interface Period {
@@ -154,6 +163,7 @@ export interface NetSummary {
   gananciaBruta: number; // ventas − costo de paquetes
   comisiones: number;
   otrosGastos: number;
+  costoCambio: number; // costo del cambio Bs → USD + comisión del banco (negativo = ganancia por cambio)
   gananciaNeta: number;
   pct: number; // ganancia neta ÷ ventas (% de las ventas)
   binanceMetido: number;
@@ -162,7 +172,7 @@ export interface NetSummary {
   ventasSinCosto: number;
 }
 
-export function netSummary(orders: StoredOrder[], registros: GastoRegistro[], p: Period): NetSummary {
+export function netSummary(orders: StoredOrder[], registros: GastoRegistro[], p: Period, cambios: CambioNeto[] = []): NetSummary {
   let ventas = 0;
   let costoPaquetes = 0;
   let pedidos = 0;
@@ -193,8 +203,13 @@ export function netSummary(orders: StoredOrder[], registros: GastoRegistro[], p:
     else if (r.tipo === "otro_gasto") otrosGastos += r.montoUsd;
     else binanceMetido += r.montoUsd;
   }
+  let costoCambio = 0;
+  for (const c of cambios) {
+    if (c.fecha < startK || c.fecha >= endK) continue;
+    costoCambio += (c.costoCambioUsd ?? 0) + (c.comisionUsd ?? 0);
+  }
   const gananciaBruta = ventas - costoPaquetes;
-  const gananciaNeta = gananciaBruta - comisiones - otrosGastos;
+  const gananciaNeta = gananciaBruta - comisiones - otrosGastos - costoCambio;
   return {
     period: p,
     ventas,
@@ -202,6 +217,7 @@ export function netSummary(orders: StoredOrder[], registros: GastoRegistro[], p:
     gananciaBruta,
     comisiones,
     otrosGastos,
+    costoCambio,
     gananciaNeta,
     pct: salesPct(gananciaNeta, ventas),
     binanceMetido,
