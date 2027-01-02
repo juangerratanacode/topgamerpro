@@ -5,7 +5,7 @@ import { CSS } from "@dnd-kit/utilities";
 import PackageIconDisplay from "./PackageIconDisplay";
 import { fileToUploadedUrl } from "@/lib/image";
 import type { ProductVariation } from "@/lib/types";
-import { salesPct, SALES_PCT_LABEL } from "@/lib/profit";
+import { costPct, PCT_LABEL } from "@/lib/profit";
 
 interface SortableVariationRowProps {
   variation: ProductVariation;
@@ -121,7 +121,7 @@ export default function SortableVariationRow({ variation: v, onUpdate, onRemove 
           Ganancia:{" "}
           <span className={v.priceUsd - v.costUsd >= 0 ? "text-brand-green font-semibold" : "text-red-400 font-semibold"}>
             ${(v.priceUsd - v.costUsd).toFixed(2)} (
-            {salesPct(v.priceUsd - v.costUsd, v.priceUsd).toFixed(1)}{SALES_PCT_LABEL})
+            {costPct(v.priceUsd - v.costUsd, v.costUsd).toFixed(1)}{PCT_LABEL})
           </span>
         </p>
       )}

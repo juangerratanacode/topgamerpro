@@ -22,6 +22,9 @@ export interface StoredOrder {
     receiptDataUrl: string | null; // ahora es la URL pública en Supabase Storage
   };
   totalUsd: number;
+  // Total en la moneda del pedido (Bs. en Pago Móvil) guardado al crearlo.
+  // null/ausente en pedidos viejos que no lo guardaban.
+  totalConverted?: number | null;
   status: OrderStatus;
 }
 

@@ -1,16 +1,16 @@
 // Cálculo de ganancia compartido por todo el panel (Resumen, Pedidos,
 // Catálogo) y por el endpoint que edita la ganancia de un pedido.
 //
-// Un solo porcentaje en todo el panel: "% de las ventas" =
-// ganancia ÷ ventas. Es lo que te queda de cada dólar vendido.
+// Un solo porcentaje en todo el panel: "% sobre el costo" =
+// ganancia ÷ costo. Ejemplo: costo $0.99, venta $1.70 → ganancia $0.71 → 71.7%.
 
 import { getItemPriceForMethod } from "./pricing";
 import type { CartItem } from "./types";
 
-export const SALES_PCT_LABEL = "% de las ventas";
+export const PCT_LABEL = "% sobre el costo";
 
-export function salesPct(gain: number, revenue: number): number {
-  return revenue > 0 ? (gain / revenue) * 100 : 0;
+export function costPct(gain: number, cost: number): number {
+  return cost > 0 ? (gain / cost) * 100 : 0;
 }
 
 type LineLike = Pick<CartItem, "unitPriceUsd" | "unitPriceUsdPaypal" | "quantity"> & { costUsd?: number };
@@ -40,5 +40,5 @@ export function orderProfit(o: { items: LineLike[]; payment: { method: string };
     cost += it.costUsd * it.quantity;
   });
   const gain = revenue - cost;
-  return { gain, cost, revenue, partial, hasCost: cost > 0, pct: salesPct(gain, revenue) };
+  return { gain, cost, revenue, partial, hasCost: cost > 0, pct: costPct(gain, cost) };
 }

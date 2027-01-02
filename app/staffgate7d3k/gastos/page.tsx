@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { useOrders } from "@/lib/ordersStore";
 import { useGastos, gastosWrite } from "@/lib/gastosStore";
-import { SALES_PCT_LABEL } from "@/lib/profit";
+import { PCT_LABEL } from "@/lib/profit";
+import { useCurrency } from "@/lib/currencyStore";
 import {
   GASTO_TIPO_LABEL,
   addDays,
@@ -27,7 +28,6 @@ import {
 
 const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toFixed(2)}`;
 const fmtDay = (k: string) => parseDayKey(k).toLocaleDateString("es-VE", { day: "numeric", month: "short", year: "numeric" });
-const inputCls = "w-full min-w-0 bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-sm";
 const cardCls = "min-w-0 bg-brand-surface border border-brand-border rounded-2xl p-4 sm:p-5";
 
 function parseAmount(s: string): number | null {
@@ -48,15 +48,15 @@ export default function GastosPage() {
     return shiftPeriod(base, offset);
   }, [kind, offset]);
 
-  const summary = useMemo(() => netSummary(orders, g.fijos, g.registros, period), [orders, g.fijos, g.registros, period]);
+  const summary = useMemo(() => netSummary(orders, g.registros, period), [orders, g.registros, period]);
 
   // Vista semanal: los 7 días (lunes a domingo) con el mismo cálculo.
   const weekDays = useMemo(
     () =>
       period.kind === "week"
-        ? Array.from({ length: 7 }, (_, i) => netSummary(orders, g.fijos, g.registros, dayPeriod(addDays(period.start, i))))
+        ? Array.from({ length: 7 }, (_, i) => netSummary(orders, g.registros, dayPeriod(addDays(period.start, i))))
         : [],
-    [orders, g.fijos, g.registros, period]
+    [orders, g.registros, period]
   );
 
   // Fecha por defecto del formulario: el día elegido (vista Día), o hoy si cae
@@ -80,10 +80,10 @@ export default function GastosPage() {
     const w0 = weekPeriod(new Date());
     const m0 = monthPeriod(new Date());
     return {
-      weeks: Array.from({ length: 8 }, (_, i) => netSummary(orders, g.fijos, g.registros, shiftPeriod(w0, -i))),
-      months: Array.from({ length: 6 }, (_, i) => netSummary(orders, g.fijos, g.registros, shiftPeriod(m0, -i))),
+      weeks: Array.from({ length: 8 }, (_, i) => netSummary(orders, g.registros, shiftPeriod(w0, -i))),
+      months: Array.from({ length: 6 }, (_, i) => netSummary(orders, g.registros, shiftPeriod(m0, -i))),
     };
-  }, [orders, g.fijos, g.registros]);
+  }, [orders, g.registros]);
 
   if (!hydrated || !g.loaded) {
     return <div className="max-w-5xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
@@ -93,8 +93,8 @@ export default function GastosPage() {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
       <h1 className="text-2xl font-extrabold mb-2">Gastos y ganancia neta</h1>
       <p className="text-sm text-brand-textMuted mb-6">
-        Lo que de verdad te queda: la ganancia de los pedidos confirmados menos los gastos fijos, las comisiones de
-        Binance y otros gastos.
+        Ganancia neta = ganancia de los pedidos confirmados − comisiones de Binance − otros gastos. Los gastos fijos no
+        se restan.
       </p>
 
       {g.error && (
@@ -240,29 +240,12 @@ function Breakdown({ s }: { s: NetSummary }) {
         <Row label="Ventas (pedidos confirmados)" value={s.ventas} />
         <Row label="Costo de los paquetes" value={s.costoPaquetes} negative muted />
         <Row label="Ganancia bruta" value={s.gananciaBruta} strong />
-        <Row
-          label={
-            <>
-              Gastos fijos
-              {s.period.kind === "week" && <span className="block text-[10px]">prorrateados por días</span>}
-              {s.period.kind === "day" && <span className="block text-[10px]">del día (gasto mensual ÷ días del mes)</span>}
-              {s.gastosFijosDetalle.map((f) => (
-                <span key={f.serieId} className="block text-[10px]">
-                  {f.nombre}: {usd(f.usd)}
-                </span>
-              ))}
-            </>
-          }
-          value={s.gastosFijos}
-          negative
-          muted
-        />
         <Row label="Comisiones de Binance" value={s.comisiones} negative muted />
         <Row label="Otros gastos" value={s.otrosGastos} negative muted />
         <Row label="Ganancia neta" value={s.gananciaNeta} strong />
         <div className="flex items-start justify-between gap-3 pt-1 text-brand-textMuted">
-          <span className="min-w-0 break-words">{SALES_PCT_LABEL} (ganancia neta ÷ ventas)</span>
-          <span className="shrink-0 font-semibold text-white tabular-nums">{s.ventas > 0 ? `${s.pct.toFixed(1)}%` : "—"}</span>
+          <span className="min-w-0 break-words">{PCT_LABEL} (ganancia neta ÷ costo de los paquetes)</span>
+          <span className="shrink-0 font-semibold text-white tabular-nums">{s.costoPaquetes > 0 ? `${s.pct.toFixed(1)}%` : "—"}</span>
         </div>
       </div>
     </div>
@@ -305,7 +288,6 @@ function WeekDaysTable({ days, total }: { days: NetSummary[]; total: NetSummary 
     { key: "ventas", label: "Ventas" },
     { key: "costoPaquetes", label: "Costo paquetes", neg: true },
     { key: "gananciaBruta", label: "Ganancia bruta" },
-    { key: "gastosFijos", label: "Gastos fijos", neg: true },
     { key: "comisiones", label: "Comisiones", neg: true },
     { key: "otrosGastos", label: "Otros gastos", neg: true },
     { key: "gananciaNeta", label: "Ganancia neta" },
@@ -320,7 +302,7 @@ function WeekDaysTable({ days, total }: { days: NetSummary[]; total: NetSummary 
     <section className={clsx(cardCls, "mb-6")} data-testid="week-days">
       <h2 className="font-bold text-sm mb-1">Día por día</h2>
       <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Gastos fijos del día = gasto mensual ÷ días del mes. La fila &quot;Semana&quot; es la suma de los 7 días.
+        Ganancia neta del día = ganancia bruta − comisiones − otros gastos. La fila &quot;Semana&quot; es la suma de los 7 días.
       </p>
       {/* escritorio */}
       <div className="hidden md:block">
@@ -379,7 +361,7 @@ function WeekDaysTable({ days, total }: { days: NetSummary[]; total: NetSummary 
                 </span>
               </summary>
               <div className="mt-1.5 space-y-0.5 border-t border-brand-border pt-1.5">
-                {cols.slice(0, 6).map((c) => (
+                {cols.filter((c) => c.key !== "gananciaNeta").map((c) => (
                   <div key={c.key} className="flex justify-between gap-3">
                     <span className="text-brand-textMuted">{c.label}</span>
                     <span className="tabular-nums">{cell(s, c)}</span>
@@ -398,7 +380,7 @@ function HistoryList({ title, rows, selected, onPick }: { title: string; rows: N
   return (
     <div className={cardCls}>
       <h2 className="font-bold text-sm mb-1">{title}</h2>
-      <p className="text-[10px] text-brand-textMuted mb-2">Ganancia neta · {SALES_PCT_LABEL}</p>
+      <p className="text-[10px] text-brand-textMuted mb-2">Ganancia neta · {PCT_LABEL}</p>
       <div className="space-y-1">
         {rows.map((r, i) => {
           const active = selected && selected.start.getTime() === r.period.start.getTime();
@@ -418,7 +400,7 @@ function HistoryList({ title, rows, selected, onPick }: { title: string; rows: N
               </span>
               <span className="ml-auto whitespace-nowrap">
                 <span className={clsx("font-semibold", r.gananciaNeta >= 0 ? "text-brand-green" : "text-red-400")}>{usd(r.gananciaNeta)}</span>
-                <span className="text-brand-textMuted"> · {r.ventas > 0 ? `${r.pct.toFixed(1)}%` : "—"}</span>
+                <span className="text-brand-textMuted"> · {r.costoPaquetes > 0 ? `${r.pct.toFixed(1)}%` : "—"}</span>
               </span>
             </button>
           );
@@ -430,8 +412,29 @@ function HistoryList({ title, rows, selected, onPick }: { title: string; rows: N
 
 // ---------------- registros manuales ----------------
 
-type Draft = { fecha: string; tipo: GastoTipo; monto: string; nota: string };
-const emptyDraft = (fecha: string = dayKey(new Date())): Draft => ({ fecha, tipo: "binance_comision", monto: "", nota: "" });
+type Moneda = "USD" | "VES";
+type Draft = { fecha: string; tipo: GastoTipo; moneda: Moneda; monto: string; tasa: string; nota: string };
+const emptyDraft = (fecha: string = dayKey(new Date())): Draft => ({
+  fecha,
+  tipo: "binance_comision",
+  moneda: "USD",
+  monto: "",
+  tasa: "",
+  nota: "",
+});
+// Solo los tipos de Binance se pueden anotar en bolívares.
+const allowsBs = (t: GastoTipo) => t === "binance_comision" || t === "binance_deposito";
+const fieldCls = "block min-w-0 text-xs font-semibold text-brand-textMuted";
+const touchInputCls = "mt-1 block w-full min-w-0 min-h-[44px] bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-base sm:text-sm text-white";
+const fmtBs = (n: number) => n.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtTasa = (n: number) => n.toLocaleString("es-VE", { maximumFractionDigits: 4 });
+// Bs → USD redondeado a centavos (el servidor hace el mismo cálculo).
+const bsToUsd = (bs: number, tasa: number) => Math.round((bs / tasa) * 100) / 100;
+
+function parseRate(s: string): number | null {
+  const n = Number(s.replace(",", ".").trim());
+  return s.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
+}
 
 function RegistroForm({
   initial,
@@ -446,75 +449,177 @@ function RegistroForm({
   onCancel?: () => void;
   disabled?: boolean;
 }) {
-  const [d, setD] = useState<Draft>(initial);
+  const { rates } = useCurrency();
+  const todayRate = rates.VES > 0 ? String(rates.VES) : "";
+  const [d, setD] = useState<Draft>(() => ({ ...initial, tasa: initial.tasa || todayRate }));
+  // La tasa del día llega un momento después (primero hay un valor por defecto):
+  // mientras no la hayas escrito tú, se actualiza sola con la tasa de Pago Móvil.
+  const tasaTouched = useRef(!!initial.tasa);
+  useEffect(() => {
+    if (!tasaTouched.current && todayRate) setD((prev) => ({ ...prev, tasa: todayRate }));
+  }, [todayRate]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => setError(null), [d]); // al corregir un campo se borra el aviso
+  const bs = allowsBs(d.tipo) && d.moneda === "VES";
+  const montoN = parseAmount(d.monto);
+  const tasaN = parseRate(d.tasa);
+  const preview = bs && montoN && tasaN ? bsToUsd(montoN, tasaN) : null;
+
   return (
     <form
       onSubmit={async (e) => {
         e.preventDefault();
-        const n = parseAmount(d.monto);
-        if (n === null || n === 0) {
-          setError("Escribe un monto mayor que 0, por ejemplo 12.50");
+        if (montoN === null || montoN === 0) {
+          setError(bs ? "Escribe el monto en bolívares, por ejemplo 500" : "Escribe un monto mayor que 0, por ejemplo 12.50");
+          return;
+        }
+        if (bs && tasaN === null) {
+          setError("Escribe la tasa (Bs por $), por ejemplo 1110");
+          return;
+        }
+        if (bs && preview === 0) {
+          setError("Con esa tasa el monto da menos de $0.01. Revisa el monto o la tasa.");
           return;
         }
         setBusy(true);
         setError(null);
-        const err = await onSubmit({ ...d, monto: String(n) });
+        const err = await onSubmit({ ...d, moneda: bs ? "VES" : "USD", monto: String(montoN), tasa: bs ? String(tasaN) : "" });
         setBusy(false);
         if (err) setError(err);
-        else if (!onCancel) setD({ ...emptyDraft(), tipo: d.tipo, fecha: d.fecha });
+        else if (!onCancel) setD({ ...emptyDraft(d.fecha), tipo: d.tipo, moneda: d.moneda, tasa: d.tasa });
       }}
-      className="grid grid-cols-2 sm:grid-cols-[9rem_12rem_7rem_1fr_auto] gap-2 items-end"
+      className="flex flex-col gap-3"
+      data-testid="registro-form"
     >
-      <label className="min-w-0 text-[11px] text-brand-textMuted">
+      <label className={fieldCls}>
         Fecha
-        <input type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} className={inputCls} />
+        <input type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} className={touchInputCls} />
       </label>
-      <label className="min-w-0 text-[11px] text-brand-textMuted">
+      <label className={fieldCls}>
         Tipo
-        <select value={d.tipo} onChange={(e) => setD({ ...d, tipo: e.target.value as GastoTipo })} className={inputCls}>
-          {(Object.keys(GASTO_TIPO_LABEL) as GastoTipo[]).map((t) => (
-            <option key={t} value={t}>
-              {GASTO_TIPO_LABEL[t]}
-            </option>
-          ))}
-        </select>
+        <span className="relative block">
+          <select
+            value={d.tipo}
+            onChange={(e) => {
+              const tipo = e.target.value as GastoTipo;
+              setD({ ...d, tipo, moneda: allowsBs(tipo) ? d.moneda : "USD" });
+            }}
+            className={clsx(touchInputCls, "appearance-none pr-9")}
+          >
+            {(Object.keys(GASTO_TIPO_LABEL) as GastoTipo[]).map((t) => (
+              <option key={t} value={t}>
+                {GASTO_TIPO_LABEL[t]}
+              </option>
+            ))}
+          </select>
+          <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 mt-0.5 text-brand-textMuted">
+            ▾
+          </span>
+        </span>
       </label>
-      <label className="min-w-0 text-[11px] text-brand-textMuted">
-        Monto (USD)
+      {allowsBs(d.tipo) && (
+        <fieldset className="min-w-0">
+          <legend className="text-xs font-semibold text-brand-textMuted">Moneda</legend>
+          <div className="mt-1 grid grid-cols-2 gap-2" role="radiogroup">
+            {(["USD", "VES"] as Moneda[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={d.moneda === m}
+                onClick={() => setD({ ...d, moneda: m })}
+                className={clsx(
+                  "min-h-[44px] rounded-lg border px-3 text-sm font-semibold",
+                  d.moneda === m ? "border-brand-primary bg-brand-primary/20 text-white" : "border-brand-border text-brand-textMuted"
+                )}
+              >
+                {m === "USD" ? "Dólares" : "Bolívares"}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <label className={fieldCls}>
+        {bs ? "Monto (Bs)" : "Monto (USD)"}
         <input
           type="text"
           inputMode="decimal"
-          placeholder="0.00"
+          placeholder={bs ? "500" : "0.00"}
           value={d.monto}
           onChange={(e) => setD({ ...d, monto: e.target.value })}
-          className={inputCls}
+          className={touchInputCls}
         />
       </label>
-      <label className="min-w-0 text-[11px] text-brand-textMuted col-span-2 sm:col-span-1">
+      {bs && (
+        <label className={fieldCls}>
+          Tasa (Bs por $)
+          <input
+            type="text"
+            inputMode="decimal"
+            placeholder={todayRate || "1110"}
+            value={d.tasa}
+            onChange={(e) => {
+              tasaTouched.current = true;
+              setD({ ...d, tasa: e.target.value });
+            }}
+            className={touchInputCls}
+          />
+          <span className="mt-1 block font-normal text-[11px]">
+            {todayRate ? `Tasa de Pago Móvil de hoy: ${fmtTasa(Number(todayRate))}. Puedes cambiarla.` : "Escribe la tasa que usaste."}
+          </span>
+        </label>
+      )}
+      {bs && (
+        <p className="rounded-lg bg-brand-bg px-3 py-2 text-sm" data-testid="bs-preview">
+          {preview !== null ? (
+            <>
+              ≈ <span className="font-bold text-white">{usd(preview)}</span>
+              <span className="text-brand-textMuted"> · se guarda en dólares</span>
+            </>
+          ) : (
+            <span className="text-brand-textMuted">Escribe el monto y la tasa para ver cuánto es en dólares.</span>
+          )}
+        </p>
+      )}
+      <label className={fieldCls}>
         Nota
-        <input type="text" maxLength={300} value={d.nota} onChange={(e) => setD({ ...d, nota: e.target.value })} placeholder="Opcional" className={inputCls} />
+        <input type="text" maxLength={300} value={d.nota} onChange={(e) => setD({ ...d, nota: e.target.value })} placeholder="Opcional" className={touchInputCls} />
       </label>
-      <div className="col-span-2 sm:col-span-1 flex gap-2">
-        <button type="submit" disabled={busy || disabled} className="flex-1 sm:flex-none rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-          {submitLabel}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={busy || disabled}
+          className="min-h-[44px] flex-1 rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {busy ? "Guardando…" : submitLabel}
         </button>
         {onCancel && (
-          <button type="button" onClick={onCancel} className="rounded-lg border border-brand-border px-3 py-2 text-sm text-brand-textMuted">
+          <button type="button" onClick={onCancel} className="min-h-[44px] flex-1 rounded-lg border border-brand-border px-4 py-2 text-sm text-brand-textMuted">
             Cancelar
           </button>
         )}
       </div>
       {d.tipo === "binance_deposito" && (
-        <p className="col-span-2 sm:col-span-5 text-[11px] text-brand-textMuted">
+        <p className="text-[11px] text-brand-textMuted break-words">
           &quot;Dinero metido&quot; no es un gasto: no resta de la ganancia, solo sirve para el control de Binance.
         </p>
       )}
-      {error && <p className="col-span-2 sm:col-span-5 text-[11px] text-red-400 break-words">{error}</p>}
+      {error && <p className="text-xs text-red-400 break-words">{error}</p>}
     </form>
   );
 }
+
+// "Bs 500,00 a tasa 1.110 = $0.45" (solo si el registro se anotó en bolívares).
+function bsDetail(r: GastoRegistro): string | null {
+  if (r.moneda !== "VES" || r.montoOriginal == null || !r.tasa) return null;
+  return `Bs ${fmtBs(r.montoOriginal)} a tasa ${fmtTasa(r.tasa)} = ${usd(r.montoUsd)}`;
+}
+
+const draftFromRegistro = (r: GastoRegistro): Draft =>
+  r.moneda === "VES" && r.montoOriginal != null && r.tasa
+    ? { fecha: r.fecha, tipo: r.tipo, moneda: "VES", monto: String(r.montoOriginal), tasa: String(r.tasa), nota: r.nota ?? "" }
+    : { fecha: r.fecha, tipo: r.tipo, moneda: "USD", monto: r.montoUsd.toFixed(2), tasa: "", nota: r.nota ?? "" };
 
 function Registros({
   period,
@@ -531,7 +636,10 @@ function Registros({
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const list = registrosInPeriod(registros, period);
-  const toBody = (d: Draft) => ({ fecha: d.fecha, tipo: d.tipo, montoUsd: Number(d.monto), nota: d.nota });
+  const toBody = (d: Draft) =>
+    d.moneda === "VES"
+      ? { fecha: d.fecha, tipo: d.tipo, moneda: "VES", montoOriginal: Number(d.monto), tasa: Number(d.tasa), nota: d.nota }
+      : { fecha: d.fecha, tipo: d.tipo, moneda: "USD", montoUsd: Number(d.monto), nota: d.nota };
   const periodName = period.kind === "day" ? "del día" : period.kind === "week" ? "de la semana" : "del mes";
 
   return (
@@ -557,7 +665,7 @@ function Registros({
             editing === r.id ? (
               <div key={r.id} className="rounded-lg border border-brand-primary bg-brand-surfaceLight p-3">
                 <RegistroForm
-                  initial={{ fecha: r.fecha, tipo: r.tipo, monto: r.montoUsd.toFixed(2), nota: r.nota ?? "" }}
+                  initial={draftFromRegistro(r)}
                   submitLabel="Guardar"
                   onCancel={() => setEditing(null)}
                   onSubmit={async (d) => {
@@ -571,20 +679,24 @@ function Registros({
                 />
               </div>
             ) : (
-              <div key={r.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-brand-border bg-brand-surfaceLight px-3 py-2 text-xs">
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold break-words">
-                    {GASTO_TIPO_LABEL[r.tipo]}{" "}
-                    <span className="font-normal text-brand-textMuted whitespace-nowrap">· {fmtDay(r.fecha)}</span>
+              <div key={r.id} className="rounded-lg border border-brand-border bg-brand-surfaceLight p-3 text-xs" data-testid="registro-item">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <div className="min-w-0 font-semibold break-words">
+                    {GASTO_TIPO_LABEL[r.tipo]} <span className="font-normal text-brand-textMuted whitespace-nowrap">· {fmtDay(r.fecha)}</span>
                   </div>
-                  {r.nota && <div className="text-brand-textMuted break-words">{r.nota}</div>}
-                </div>
-                <div className="flex items-center gap-3 ml-auto">
-                  <span className={clsx("font-semibold tabular-nums", r.tipo === "binance_deposito" ? "text-white" : "text-red-300")}>
+                  <span className={clsx("shrink-0 text-base font-bold tabular-nums", r.tipo === "binance_deposito" ? "text-white" : "text-red-300")}>
                     {r.tipo === "binance_deposito" ? "" : "−"}
                     {usd(r.montoUsd)}
                   </span>
-                  <button type="button" onClick={() => setEditing(r.id)} className="font-semibold text-brand-primary hover:underline">
+                </div>
+                {bsDetail(r) && (
+                  <div className="mt-0.5 text-brand-textMuted break-words" data-testid="registro-bs">
+                    {bsDetail(r)}
+                  </div>
+                )}
+                {r.nota && <div className="mt-0.5 text-brand-textMuted break-words">{r.nota}</div>}
+                <div className="mt-2 flex flex-wrap gap-2 font-semibold">
+                  <button type="button" onClick={() => setEditing(r.id)} className={fijoBtn + " text-brand-primary"}>
                     Editar
                   </button>
                   <button
@@ -595,7 +707,7 @@ function Registros({
                       if (err) alert(err);
                       else await onChanged();
                     }}
-                    className="font-semibold text-red-400 hover:underline"
+                    className={fijoBtn + " text-red-400"}
                   >
                     Borrar
                   </button>
@@ -617,18 +729,22 @@ function GastosFijos({ fijos, disabled, onChanged }: { fijos: GastoFijoVersion[]
   const today = dayKey(new Date());
 
   return (
-    <section className={cardCls}>
+    <section className={cardCls} data-testid="gastos-fijos">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
         <h2 className="font-bold text-sm">Gastos fijos mensuales</h2>
         {!adding && (
-          <button type="button" disabled={disabled} onClick={() => setAdding(true)} className="text-xs font-semibold text-brand-primary hover:underline disabled:opacity-50">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setAdding(true)}
+            className="min-h-[44px] rounded-lg border border-brand-border px-3 text-xs font-semibold text-brand-primary disabled:opacity-50"
+          >
             + Agregar gasto fijo
           </button>
         )}
       </div>
-      <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Se cobran cada mes. Si cambias el monto o lo pausas, el cambio cuenta desde la fecha que elijas: los meses anteriores
-        conservan el monto que tenían.
+      <p className="mb-3 rounded-lg border border-brand-gold/40 bg-brand-gold/10 px-3 py-2 text-xs font-semibold text-brand-gold break-words" data-testid="fijos-nota">
+        Lista de referencia. No se restan de la ganancia.
       </p>
       {adding && (
         <FijoForm
@@ -700,37 +816,39 @@ function FijoForm({
         setBusy(false);
         if (err) setError(err);
       }}
-      className="mb-3 grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2 rounded-lg border border-brand-border bg-brand-bg p-3"
+      className="mb-3 flex flex-col gap-3 rounded-lg border border-brand-border bg-brand-bg p-3"
     >
       {withName && (
-        <label className="col-span-2 min-w-0 text-[11px] text-brand-textMuted sm:w-56">
+        <label className={fieldCls}>
           Nombre
-          <input value={f.nombre} maxLength={80} onChange={(e) => setF({ ...f, nombre: e.target.value })} className={inputCls} />
+          <input value={f.nombre} maxLength={80} onChange={(e) => setF({ ...f, nombre: e.target.value })} className={touchInputCls} />
         </label>
       )}
       {withAmount && (
-        <label className="min-w-0 text-[11px] text-brand-textMuted sm:w-28">
-          Monto al mes
-          <input type="text" inputMode="decimal" value={f.monto} onChange={(e) => setF({ ...f, monto: e.target.value })} className={inputCls} />
+        <label className={fieldCls}>
+          Monto al mes (USD)
+          <input type="text" inputMode="decimal" value={f.monto} onChange={(e) => setF({ ...f, monto: e.target.value })} className={touchInputCls} />
         </label>
       )}
-      <label className="min-w-0 text-[11px] text-brand-textMuted sm:w-40">
+      <label className={fieldCls}>
         Desde
-        <input type="date" required value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} className={inputCls} />
+        <input type="date" required value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} className={touchInputCls} />
       </label>
-      <div className="col-span-2 flex gap-2">
-        <button type="submit" disabled={busy} className="rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={busy} className="min-h-[44px] flex-1 rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
           {submitLabel}
         </button>
-        <button type="button" onClick={onCancel} className="rounded-lg border border-brand-border px-3 py-2 text-sm text-brand-textMuted">
+        <button type="button" onClick={onCancel} className="min-h-[44px] flex-1 rounded-lg border border-brand-border px-4 py-2 text-sm text-brand-textMuted">
           Cancelar
         </button>
       </div>
-      {hint && <p className="col-span-2 basis-full text-[11px] text-brand-textMuted break-words">{hint}</p>}
-      {error && <p className="col-span-2 basis-full text-[11px] text-red-400 break-words">{error}</p>}
+      {hint && <p className="text-[11px] text-brand-textMuted break-words">{hint}</p>}
+      {error && <p className="text-xs text-red-400 break-words">{error}</p>}
     </form>
   );
 }
+
+const fijoBtn = "min-h-[44px] rounded-lg border border-brand-border px-3 whitespace-nowrap";
 
 function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions: GastoFijoVersion[]; onChanged: () => Promise<void> }) {
   const today = dayKey(new Date());
@@ -753,46 +871,48 @@ function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions:
   };
 
   return (
-    <div className="rounded-lg border border-brand-border bg-brand-surfaceLight px-3 py-2 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold break-words">
-            {nombre}{" "}
-            {!activeNow && <span className="rounded border border-brand-border px-1 text-[10px] font-normal text-brand-textMuted">pausado</span>}
-          </div>
-          <div className="text-brand-textMuted break-words">
-            {current
-              ? activeNow
-                ? `${`$${current.montoUsd.toFixed(2)}`} al mes desde ${fmtDay(current.fechaInicio)}`
-                : `Pausado desde ${fmtDay(current.fechaInicio)}`
-              : `Empieza el ${fmtDay(versions[0].fechaInicio)}`}
-            {upcoming.map((u) => (
-              <span key={u.id} className="block text-brand-gold">
-                Desde {fmtDay(u.fechaInicio)}: {u.activo ? `$${u.montoUsd.toFixed(2)} al mes` : "pausado"}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 ml-auto font-semibold">
-          <button type="button" onClick={() => setMode("amount")} className="text-brand-primary hover:underline">
-            Cambiar monto
+    <div className="rounded-lg border border-brand-border bg-brand-surfaceLight p-3 text-xs" data-testid="fijo-item">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="min-w-0 truncate text-sm font-semibold" title={nombre} data-testid="fijo-nombre">
+          {nombre}
+        </span>
+        {!activeNow && <span className="shrink-0 rounded border border-brand-border px-1.5 text-[10px] text-brand-textMuted">pausado</span>}
+      </div>
+      <div className="mt-1 text-2xl font-black tabular-nums text-white" data-testid="fijo-monto">
+        ${refMonto.toFixed(2)}
+        <span className="ml-1 text-xs font-normal text-brand-textMuted">al mes</span>
+      </div>
+      <div className="text-brand-textMuted break-words">
+        {current
+          ? activeNow
+            ? `Desde ${fmtDay(current.fechaInicio)}`
+            : `Pausado desde ${fmtDay(current.fechaInicio)}`
+          : `Empieza el ${fmtDay(versions[0].fechaInicio)}`}
+        {upcoming.map((u) => (
+          <span key={u.id} className="block text-brand-gold">
+            Desde {fmtDay(u.fechaInicio)}: {u.activo ? `$${u.montoUsd.toFixed(2)} al mes` : "pausado"}
+          </span>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2 font-semibold" data-testid="fijo-botones">
+        <button type="button" onClick={() => setMode("amount")} className={fijoBtn + " text-brand-primary"}>
+          Cambiar monto
+        </button>
+        {activeNow ? (
+          <button type="button" onClick={() => setMode("pause")} className={fijoBtn + " text-brand-gold"}>
+            Pausar
           </button>
-          {activeNow ? (
-            <button type="button" onClick={() => setMode("pause")} className="text-brand-gold hover:underline">
-              Pausar
-            </button>
-          ) : (
-            <button type="button" onClick={() => setMode("resume")} className="text-brand-green hover:underline">
-              Reanudar
-            </button>
-          )}
-          <button type="button" onClick={() => setMode("rename")} className="text-brand-textMuted hover:underline">
-            Renombrar
+        ) : (
+          <button type="button" onClick={() => setMode("resume")} className={fijoBtn + " text-brand-green"}>
+            Reanudar
           </button>
-          <button type="button" onClick={() => setShowHistory((v) => !v)} className="text-brand-textMuted hover:underline">
-            Historial
-          </button>
-        </div>
+        )}
+        <button type="button" onClick={() => setMode("rename")} className={fijoBtn + " text-brand-textMuted"}>
+          Renombrar
+        </button>
+        <button type="button" onClick={() => setShowHistory((v) => !v)} className={fijoBtn + " text-brand-textMuted"}>
+          Historial
+        </button>
       </div>
 
       {mode && (
@@ -801,7 +921,7 @@ function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions:
             <FijoForm
               submitLabel="Guardar"
               initial={{ nombre, monto: refMonto.toFixed(2), fecha: today }}
-              hint="El monto nuevo cuenta desde la fecha elegida. Lo anterior no cambia."
+              hint="El monto nuevo aplica desde la fecha elegida. El historial guarda el anterior."
               onCancel={() => setMode(null)}
               onSubmit={(f) => addVersion(Number(f.monto), f.fecha, true)}
             />
@@ -811,7 +931,7 @@ function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions:
               withAmount={mode === "resume"}
               submitLabel={mode === "pause" ? "Pausar" : "Reanudar"}
               initial={{ nombre, monto: refMonto.toFixed(2), fecha: today }}
-              hint={mode === "pause" ? "Desde esa fecha deja de contarse. Los días anteriores sí se cuentan." : "Vuelve a contarse desde esa fecha."}
+              hint={mode === "pause" ? "Queda marcado como pausado desde esa fecha." : "Vuelve a estar activo desde esa fecha."}
               onCancel={() => setMode(null)}
               onSubmit={(f) => addVersion(mode === "pause" ? refMonto : Number(f.monto), f.fecha, mode === "resume")}
             />
@@ -844,7 +964,7 @@ function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions:
                 <button
                   type="button"
                   onClick={async () => {
-                    if (!confirm("¿Borrar este cambio? Úsalo solo para corregir un cambio mal cargado: recalcula los meses desde esa fecha.")) return;
+                    if (!confirm("¿Borrar este cambio del historial? Úsalo solo para corregir un cambio mal cargado.")) return;
                     const err = await gastosWrite(`fijos?versionId=${v.id}`, "DELETE");
                     if (err) alert(err);
                     else await onChanged();
@@ -859,7 +979,7 @@ function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions:
           <button
             type="button"
             onClick={async () => {
-              if (!confirm(`¿Borrar "${nombre}" con todo su historial? Esto cambia la ganancia neta de los meses pasados. Si solo dejaste de pagarlo, usa "Pausar".`)) return;
+              if (!confirm(`¿Borrar "${nombre}" con todo su historial? Si solo dejaste de pagarlo, usa "Pausar".`)) return;
               const err = await gastosWrite(`fijos?serieId=${serieId}`, "DELETE");
               if (err) alert(err);
               else await onChanged();
@@ -885,19 +1005,21 @@ function RenameForm({ initial, onSubmit, onCancel }: { initial: string; onSubmit
         const err = await onSubmit(n.trim());
         if (err) setError(err);
       }}
-      className="mb-3 flex flex-wrap items-end gap-2 rounded-lg border border-brand-border bg-brand-bg p-3"
+      className="mb-3 flex flex-col gap-3 rounded-lg border border-brand-border bg-brand-bg p-3"
     >
-      <label className="min-w-0 flex-1 text-[11px] text-brand-textMuted">
+      <label className={fieldCls}>
         Nombre
-        <input value={n} maxLength={80} onChange={(e) => setN(e.target.value)} className={inputCls} />
+        <input value={n} maxLength={80} onChange={(e) => setN(e.target.value)} className={touchInputCls} />
       </label>
-      <button type="submit" className="rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white">
-        Guardar
-      </button>
-      <button type="button" onClick={onCancel} className="rounded-lg border border-brand-border px-3 py-2 text-sm text-brand-textMuted">
-        Cancelar
-      </button>
-      {error && <p className="basis-full text-[11px] text-red-400">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className="min-h-[44px] flex-1 rounded-lg bg-brand-primary px-4 py-2 text-sm font-semibold text-white">
+          Guardar
+        </button>
+        <button type="button" onClick={onCancel} className="min-h-[44px] flex-1 rounded-lg border border-brand-border px-4 py-2 text-sm text-brand-textMuted">
+          Cancelar
+        </button>
+      </div>
+      {error && <p className="text-xs text-red-400">{error}</p>}
     </form>
   );
 }

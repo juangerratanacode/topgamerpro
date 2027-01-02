@@ -9,7 +9,8 @@ export async function GET(req: NextRequest) {
   if ("error" in a) return a.error;
   const [fijos, registros] = await Promise.all([
     a.db.from("gastos_fijos").select("id, serie_id, nombre, monto_usd, fecha_inicio, activo").order("fecha_inicio"),
-    a.db.from("gastos_registros").select("id, fecha, tipo, monto_usd, nota").order("fecha", { ascending: false }).order("creado", { ascending: false }),
+    // "*": así funciona antes y después de correr scripts/gastos-moneda.sql.
+    a.db.from("gastos_registros").select("*").order("fecha", { ascending: false }).order("creado", { ascending: false }),
   ]);
   if (fijos.error) return dbError(fijos.error);
   if (registros.error) return dbError(registros.error);
@@ -29,6 +30,9 @@ export async function GET(req: NextRequest) {
         tipo: r.tipo,
         montoUsd: Number(r.monto_usd),
         nota: r.nota,
+        moneda: r.moneda === "VES" ? "VES" : "USD",
+        montoOriginal: r.monto_original != null ? Number(r.monto_original) : null,
+        tasa: r.tasa != null ? Number(r.tasa) : null,
       })),
     },
     { headers: { "Cache-Control": "private, no-store" } }

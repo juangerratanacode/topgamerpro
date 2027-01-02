@@ -464,6 +464,9 @@ export async function GET(req: NextRequest) {
       receiptDataUrl: o.receipt_url,
     },
     totalUsd: Number(o.total_usd),
+    // Total en la moneda del pedido (Bs. en Pago Móvil) calculado al crearlo,
+    // con la tasa de ese momento. null en pedidos muy viejos que no lo guardaban.
+    totalConverted: o.total_converted != null ? Number(o.total_converted) : null,
     status: o.status,
   }));
 

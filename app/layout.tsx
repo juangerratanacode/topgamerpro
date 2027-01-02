@@ -6,6 +6,7 @@ import MetaPixel from "@/components/MetaPixel";
 import "./globals.css";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import HideOnAdmin from "@/components/HideOnAdmin";
 import ScrollMemory from "@/components/ScrollMemory";
 import FloatingHelpButton from "@/components/FloatingHelpButton";
 import TermsNotice from "@/components/TermsNotice";
@@ -78,10 +79,14 @@ export default function RootLayout({
             <CartProvider>
               <Suspense fallback={null}>
                 <ScrollMemory />
-                <Header />
+                <HideOnAdmin>
+                  <Header />
+                </HideOnAdmin>
               </Suspense>
               <main className="flex-1">{children}</main>
-              <Footer />
+              <HideOnAdmin>
+                <Footer />
+              </HideOnAdmin>
               <FloatingHelpButton />
               <TermsNotice />
               <ServiceWorkerRegister />

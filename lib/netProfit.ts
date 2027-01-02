@@ -1,14 +1,16 @@
 // Ganancia neta por semana y por mes. Cálculo puro (sin red), lo usan la
 // pestaña Gastos y el Resumen.
 //
-// ganancia neta = ventas confirmadas − costo de los paquetes
-//                 − gastos fijos del período − comisiones Binance − otros gastos
+// ganancia neta = ganancia bruta de los pedidos (ventas confirmadas − costo de
+//                 los paquetes) − comisiones de Binance − otros gastos.
+// Los gastos fijos (Vercel, Supabase…) NO se restan: son solo una lista de referencia.
+// "Binance: dinero metido" tampoco resta (es control de saldo).
 //
 // Fechas: todo se mide con la fecha LOCAL del dispositivo (igual que "hoy"
 // en Pedidos). Semana = lunes a domingo.
 
 import type { StoredOrder } from "./ordersStore";
-import { lineRevenues, salesPct } from "./profit";
+import { costPct, lineRevenues } from "./profit";
 
 export type GastoTipo = "binance_deposito" | "binance_comision" | "otro_gasto";
 
@@ -33,8 +35,12 @@ export interface GastoRegistro {
   id: string;
   fecha: string; // YYYY-MM-DD
   tipo: GastoTipo;
-  montoUsd: number;
+  montoUsd: number; // el monto que cuenta (siempre en USD)
   nota: string | null;
+  // Si se anotó en bolívares: monto original en Bs y tasa usada (Bs por $).
+  moneda?: "USD" | "VES" | null;
+  montoOriginal?: number | null;
+  tasa?: number | null;
 }
 
 export interface Period {
@@ -61,9 +67,6 @@ export function addDays(d: Date, n: number): Date {
   return r;
 }
 
-function daysInMonth(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-}
 
 const WEEKDAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const MONTH_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -129,15 +132,7 @@ function inPeriod(d: Date, p: Period) {
 
 // ---------- gastos fijos ----------
 
-// Versión vigente de cada serie en un día dado (la de fechaInicio más reciente ≤ día).
-function versionOn(versions: GastoFijoVersion[], day: string): GastoFijoVersion | null {
-  let best: GastoFijoVersion | null = null;
-  for (const v of versions) {
-    if (v.fechaInicio <= day && (!best || v.fechaInicio > best.fechaInicio)) best = v;
-  }
-  return best;
-}
-
+// Lista de referencia: no entran en ningún cálculo de ganancia.
 export function groupSeries(fijos: GastoFijoVersion[]): Map<string, GastoFijoVersion[]> {
   const m = new Map<string, GastoFijoVersion[]>();
   for (const v of fijos) {
@@ -149,27 +144,6 @@ export function groupSeries(fijos: GastoFijoVersion[]): Map<string, GastoFijoVer
   return m;
 }
 
-// Cada día cuesta (monto mensual ÷ días de ese mes). Un mes completo suma el
-// monto mensual exacto; una semana suma solo sus días, del mes al que pertenece
-// cada día. Un cambio de monto a mitad de mes se cuenta desde su día.
-export function fixedCostForPeriod(fijos: GastoFijoVersion[], p: Period) {
-  const series = groupSeries(fijos);
-  const byName: { serieId: string; nombre: string; usd: number }[] = [];
-  let total = 0;
-  series.forEach((versions, serieId) => {
-    let usd = 0;
-    for (let d = new Date(p.start); d < p.end; d = addDays(d, 1)) {
-      const v = versionOn(versions, dayKey(d));
-      if (v && v.activo) usd += v.montoUsd / daysInMonth(d);
-    }
-    if (usd > 0.0000001) {
-      byName.push({ serieId, nombre: versions[versions.length - 1].nombre, usd });
-      total += usd;
-    }
-  });
-  return { total, byName };
-}
-
 // ---------- resumen del período ----------
 
 export interface NetSummary {
@@ -177,24 +151,17 @@ export interface NetSummary {
   ventas: number; // total cobrado en pedidos confirmados
   costoPaquetes: number; // costo (guardado por pedido) de los paquetes vendidos
   gananciaBruta: number; // ventas − costo de paquetes
-  gastosFijos: number;
-  gastosFijosDetalle: { serieId: string; nombre: string; usd: number }[];
   comisiones: number;
   otrosGastos: number;
   gananciaNeta: number;
-  pct: number; // ganancia neta ÷ ventas
+  pct: number; // ganancia neta ÷ costo de los paquetes (% sobre el costo)
   binanceMetido: number;
   pedidos: number;
   paquetesSinCosto: number;
   ventasSinCosto: number;
 }
 
-export function netSummary(
-  orders: StoredOrder[],
-  fijos: GastoFijoVersion[],
-  registros: GastoRegistro[],
-  p: Period
-): NetSummary {
+export function netSummary(orders: StoredOrder[], registros: GastoRegistro[], p: Period): NetSummary {
   let ventas = 0;
   let costoPaquetes = 0;
   let pedidos = 0;
@@ -214,7 +181,6 @@ export function netSummary(
       }
     });
   }
-  const fixed = fixedCostForPeriod(fijos, p);
   const startK = dayKey(p.start);
   const endK = dayKey(p.end);
   let comisiones = 0;
@@ -227,18 +193,16 @@ export function netSummary(
     else binanceMetido += r.montoUsd;
   }
   const gananciaBruta = ventas - costoPaquetes;
-  const gananciaNeta = gananciaBruta - fixed.total - comisiones - otrosGastos;
+  const gananciaNeta = gananciaBruta - comisiones - otrosGastos;
   return {
     period: p,
     ventas,
     costoPaquetes,
     gananciaBruta,
-    gastosFijos: fixed.total,
-    gastosFijosDetalle: fixed.byName,
     comisiones,
     otrosGastos,
     gananciaNeta,
-    pct: salesPct(gananciaNeta, ventas),
+    pct: costPct(gananciaNeta, costoPaquetes),
     binanceMetido,
     pedidos,
     paquetesSinCosto,

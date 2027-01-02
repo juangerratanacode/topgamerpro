@@ -4,9 +4,11 @@ import { useMemo, useState } from "react";
 import { useOrders, type OrderStatus } from "@/lib/ordersStore";
 import clsx from "clsx";
 import type { StoredOrder } from "@/lib/ordersStore";
-import { orderProfit, salesPct, SALES_PCT_LABEL } from "@/lib/profit";
+import { orderProfit, costPct, PCT_LABEL } from "@/lib/profit";
 import { adminFetch } from "@/lib/adminFetch";
 import { WEEKDAY_NAMES, dayKey, recentDays } from "@/lib/netProfit";
+import { formatBs, orderBs } from "@/lib/bolivares";
+import { useCurrency } from "@/lib/currencyStore";
 
 const STATUS_META: Record<OrderStatus, { label: string; className: string }> = {
   pendiente: { label: "Pendiente", className: "bg-brand-gold/15 text-brand-gold border-brand-gold/30" },
@@ -91,7 +93,7 @@ function ProfitEditor({ order, onSaved }: { order: StoredOrder; onSaved: () => P
             <span className={p.gain >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
               ${p.gain.toFixed(2)} · {p.pct.toFixed(1)}%
             </span>{" "}
-            de esta venta
+            sobre el costo
             {p.partial ? " (parcial)" : ""}
           </>
         ) : (
@@ -191,8 +193,8 @@ export default function PedidosPage() {
   const confirmedInFilter = filtered.filter((o) => o.status === "confirmado");
   const totalConfirmed = confirmedInFilter.reduce((acc, o) => acc + o.totalUsd, 0);
 
-  // Ganancia de los confirmados que se ven. El % es ganancia ÷ ventas de las
-  // líneas que tienen costo (si todas lo tienen, es ganancia ÷ "Ventas confirmadas").
+  // Ganancia de los confirmados que se ven. El % es ganancia total ÷ costo
+  // total (% sobre el costo), contando solo las líneas que tienen costo.
   const profitSummary = confirmedInFilter.reduce(
     (acc, o) => {
       const p = orderProfit(o);
@@ -203,8 +205,26 @@ export default function PedidosPage() {
     },
     { gain: 0, cost: 0, revenue: 0 }
   );
-  const profitPct = salesPct(profitSummary.gain, profitSummary.revenue);
+  const profitPct = costPct(profitSummary.gain, profitSummary.cost);
   const uncostedSales = totalConfirmed - profitSummary.revenue;
+
+  // Ingreso en bolívares de los confirmados filtrados. Solo Pago Móvil cobra en
+  // Bs; el monto exacto es el que se guardó al crear el pedido. Los que no lo
+  // tienen se estiman con la tasa actual y NO suman al total exacto.
+  const { rates } = useCurrency();
+  const rateVes = rates.VES;
+  const income = confirmedInFilter.reduce(
+    (acc, o) => {
+      const b = orderBs(o, rateVes);
+      if (b.kind === "exact") acc.bs += b.bs;
+      else if (b.kind === "approx") {
+        acc.approxN++;
+        acc.approxBs += b.bs;
+      } else acc.usdOther += o.totalUsd;
+      return acc;
+    },
+    { bs: 0, approxN: 0, approxBs: 0, usdOther: 0 }
+  );
 
   if (!hydrated) {
     return <div className="max-w-5xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
@@ -283,11 +303,23 @@ export default function PedidosPage() {
             <span className="text-brand-textMuted">Ventas confirmadas: </span>
             <span className="font-bold text-brand-green">${totalConfirmed.toFixed(2)}</span>
           </div>
+          <div className="min-w-0 bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm" data-testid="income-bs">
+            <span className="text-brand-textMuted">Ingreso en Bs: </span>
+            <span className="font-bold text-brand-green whitespace-nowrap">{formatBs(income.bs)}</span>
+            <span className="block text-[11px] text-brand-textMuted">
+              Ingreso en USD (otros métodos): ${income.usdOther.toFixed(2)}
+            </span>
+            {income.approxN > 0 && (
+              <span className="block text-[11px] text-brand-gold break-words">
+                {income.approxN} {income.approxN === 1 ? "pedido" : "pedidos"} sin tasa guardada: monto aproximado (≈ {formatBs(income.approxBs)}, no sumado)
+              </span>
+            )}
+          </div>
           <div className="bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
             <span className="text-brand-textMuted">Ganancia: </span>
             <span className="font-bold text-brand-green">${profitSummary.gain.toFixed(2)}</span>
-            {profitSummary.revenue > 0 && (
-              <span className="text-brand-textMuted"> · {profitPct.toFixed(1)}%</span>
+            {profitSummary.cost > 0 && (
+              <span className="text-brand-textMuted"> · {profitPct.toFixed(1)}{PCT_LABEL}</span>
             )}
             <button
               type="button"
@@ -305,10 +337,9 @@ export default function PedidosPage() {
             className="basis-full rounded-lg border border-brand-border bg-brand-surfaceLight px-3 py-2 text-xs text-brand-textMuted break-words"
             data-testid="pct-info"
           >
-            Ganancia total ÷ ventas totales de los pedidos filtrados. Es un promedio ponderado por monto, no el promedio de los
-            porcentajes de cada pedido.
+            Ganancia total ÷ costo total de los pedidos filtrados. Es un promedio ponderado por costo.
             {uncostedSales > 0.005 &&
-              ` Las ventas sin costo cargado ($${uncostedSales.toFixed(2)}) no entran en la cuenta, para no inflar el porcentaje.`}
+              ` Las ventas sin costo cargado ($${uncostedSales.toFixed(2)}) no entran en la cuenta.`}
           </p>
         )}
       </div>
@@ -318,7 +349,7 @@ export default function PedidosPage() {
         {statusFilter === "all" && confirmedInFilter.length !== filtered.length
           ? ` (${confirmedInFilter.length} confirmados)`
           : ""}
-        . El % es {SALES_PCT_LABEL} (ganancia ÷ venta)
+        . El % es {PCT_LABEL} (ganancia ÷ costo)
         {uncostedSales > 0.005 ? `; $${uncostedSales.toFixed(2)} vendidos sin costo cargado no entran en la ganancia` : ""}.
       </p>
 
@@ -375,6 +406,18 @@ export default function PedidosPage() {
                   </div>
                 ))}
                 <div className="font-bold text-white pt-1">Total: ${order.totalUsd.toFixed(2)}</div>
+                {(() => {
+                  const b = orderBs(order, rateVes);
+                  if (b.kind === "none") return null;
+                  return (
+                    <div className="text-xs font-semibold text-brand-textMuted" data-testid="order-bs">
+                      {formatBs(b.bs)}
+                      {b.kind === "approx" && (
+                        <span className="ml-1 font-normal text-brand-gold">aprox. (sin tasa guardada, con la tasa de hoy)</span>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div className="text-xs text-brand-textMuted">
                   Pago: {METHOD_LABELS[order.payment.method] ?? order.payment.method} · Ref:{" "}
                   {order.payment.reference}
