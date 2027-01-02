@@ -7,8 +7,11 @@ import { useGastos, gastosWrite } from "@/lib/gastosStore";
 import { SALES_PCT_LABEL } from "@/lib/profit";
 import {
   GASTO_TIPO_LABEL,
+  addDays,
   dayKey,
+  dayPeriod,
   groupSeries,
+  recentDays,
   monthPeriod,
   netSummary,
   parseDayKey,
@@ -35,15 +38,43 @@ function parseAmount(s: string): number | null {
 export default function GastosPage() {
   const { orders, hydrated } = useOrders();
   const g = useGastos();
-  const [kind, setKind] = useState<"week" | "month">("week");
+  const [kind, setKind] = useState<"day" | "week" | "month">("week");
   const [offset, setOffset] = useState(0); // 0 = período actual, -1 = anterior…
+  const days = recentDays(7);
 
   const period = useMemo(() => {
-    const base = kind === "week" ? weekPeriod(new Date()) : monthPeriod(new Date());
+    const now = new Date();
+    const base = kind === "day" ? dayPeriod(now) : kind === "week" ? weekPeriod(now) : monthPeriod(now);
     return shiftPeriod(base, offset);
   }, [kind, offset]);
 
   const summary = useMemo(() => netSummary(orders, g.fijos, g.registros, period), [orders, g.fijos, g.registros, period]);
+
+  // Vista semanal: los 7 días (lunes a domingo) con el mismo cálculo.
+  const weekDays = useMemo(
+    () =>
+      period.kind === "week"
+        ? Array.from({ length: 7 }, (_, i) => netSummary(orders, g.fijos, g.registros, dayPeriod(addDays(period.start, i))))
+        : [],
+    [orders, g.fijos, g.registros, period]
+  );
+
+  // Fecha por defecto del formulario: el día elegido (vista Día), o hoy si cae
+  // dentro de la semana/mes que se ve, o el primer día de ese período.
+  const today = dayKey(new Date());
+  const defaultDate =
+    period.kind === "day" || !(today >= dayKey(period.start) && today < dayKey(period.end)) ? dayKey(period.start) : today;
+
+  const registrosSection = (
+    <Registros
+      key={defaultDate}
+      period={period}
+      defaultDate={defaultDate}
+      registros={g.registros}
+      disabled={!!g.missingTables}
+      onChanged={g.refresh}
+    />
+  );
 
   const history = useMemo(() => {
     const w0 = weekPeriod(new Date());
@@ -77,7 +108,7 @@ export default function GastosPage() {
       {/* selector de período */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="flex rounded-lg border border-brand-border overflow-hidden text-sm font-semibold">
-          {(["week", "month"] as const).map((k) => (
+          {(["day", "week", "month"] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -87,10 +118,25 @@ export default function GastosPage() {
               }}
               className={clsx("px-4 py-2", kind === k ? "bg-brand-primary text-white" : "bg-brand-surfaceLight text-brand-textMuted")}
             >
-              {k === "week" ? "Semana" : "Mes"}
+              {k === "day" ? "Día" : k === "week" ? "Semana" : "Mes"}
             </button>
           ))}
         </div>
+        {kind === "day" && (
+          <select
+            aria-label="Día"
+            value={-offset < days.length ? String(-offset) : "otro"}
+            onChange={(e) => e.target.value !== "otro" && setOffset(-Number(e.target.value))}
+            className="bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 text-sm"
+          >
+            {days.map((d, i) => (
+              <option key={d.key} value={String(i)}>
+                {d.label}
+              </option>
+            ))}
+            {-offset >= days.length && <option value="otro">{period.label}</option>}
+          </select>
+        )}
         <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
@@ -115,7 +161,7 @@ export default function GastosPage() {
         </div>
         {offset !== 0 && (
           <button type="button" onClick={() => setOffset(0)} className="text-xs font-semibold text-brand-primary hover:underline">
-            {kind === "week" ? "Ir a esta semana" : "Ir a este mes"}
+            {kind === "day" ? "Ir a hoy" : kind === "week" ? "Ir a esta semana" : "Ir a este mes"}
           </button>
         )}
       </div>
@@ -133,6 +179,9 @@ export default function GastosPage() {
           <BinanceCard s={summary} />
         </div>
       </div>
+
+      {kind === "day" && registrosSection}
+      {kind === "week" && weekDays.length === 7 && <WeekDaysTable days={weekDays} total={summary} />}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
         <HistoryList
@@ -155,7 +204,7 @@ export default function GastosPage() {
         />
       </div>
 
-      <Registros period={period} registros={g.registros} disabled={!!g.missingTables} onChanged={g.refresh} />
+      {kind !== "day" && registrosSection}
       <GastosFijos fijos={g.fijos} disabled={!!g.missingTables} onChanged={g.refresh} />
     </div>
   );
@@ -184,7 +233,7 @@ function Breakdown({ s }: { s: NetSummary }) {
   return (
     <div className={cardCls} data-testid="breakdown">
       <h2 className="font-bold text-sm mb-1">
-        Ganancia neta · {s.period.kind === "week" ? "semana" : "mes"}
+        Ganancia neta · {s.period.kind === "day" ? s.period.label : s.period.kind === "week" ? "semana" : "mes"}
       </h2>
       <p className="text-[11px] text-brand-textMuted mb-3">{s.pedidos} pedidos confirmados en el período</p>
       <div className="text-sm">
@@ -196,6 +245,7 @@ function Breakdown({ s }: { s: NetSummary }) {
             <>
               Gastos fijos
               {s.period.kind === "week" && <span className="block text-[10px]">prorrateados por días</span>}
+              {s.period.kind === "day" && <span className="block text-[10px]">del día (gasto mensual ÷ días del mes)</span>}
               {s.gastosFijosDetalle.map((f) => (
                 <span key={f.serieId} className="block text-[10px]">
                   {f.nombre}: {usd(f.usd)}
@@ -247,6 +297,103 @@ function BinanceCard({ s }: { s: NetSummary }) {
   );
 }
 
+// Los 7 días de la semana (lunes a domingo). En pantallas anchas es una tabla;
+// en el celular, una tarjeta por día. La fila "Semana" es el total de la semana,
+// que es exactamente la suma de los 7 días (mismo cálculo, día por día).
+function WeekDaysTable({ days, total }: { days: NetSummary[]; total: NetSummary }) {
+  const cols: { key: keyof NetSummary; label: string; neg?: boolean }[] = [
+    { key: "ventas", label: "Ventas" },
+    { key: "costoPaquetes", label: "Costo paquetes", neg: true },
+    { key: "gananciaBruta", label: "Ganancia bruta" },
+    { key: "gastosFijos", label: "Gastos fijos", neg: true },
+    { key: "comisiones", label: "Comisiones", neg: true },
+    { key: "otrosGastos", label: "Otros gastos", neg: true },
+    { key: "gananciaNeta", label: "Ganancia neta" },
+  ];
+  const cell = (s: NetSummary, c: (typeof cols)[number]) => {
+    const v = s[c.key] as number;
+    return c.neg && v > 0 ? `−$${v.toFixed(2)}` : usd(v);
+  };
+  const todayK = dayKey(new Date());
+  const rows = [...days, total];
+  return (
+    <section className={clsx(cardCls, "mb-6")} data-testid="week-days">
+      <h2 className="font-bold text-sm mb-1">Día por día</h2>
+      <p className="text-[11px] text-brand-textMuted mb-3 break-words">
+        Gastos fijos del día = gasto mensual ÷ días del mes. La fila &quot;Semana&quot; es la suma de los 7 días.
+      </p>
+      {/* escritorio */}
+      <div className="hidden md:block">
+        <table className="w-full text-xs tabular-nums">
+          <thead>
+            <tr className="text-brand-textMuted">
+              <th className="text-left font-semibold py-1.5 pr-2">Día</th>
+              {cols.map((c) => (
+                <th key={c.key} className="text-right font-semibold py-1.5 px-1">
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s, i) => {
+              const isTotal = i === 7;
+              const future = !isTotal && dayKey(s.period.start) > todayK;
+              return (
+                <tr
+                  key={isTotal ? "total" : s.period.start.toISOString()}
+                  className={clsx("border-t border-brand-border", isTotal && "font-bold", future && "opacity-40")}
+                >
+                  <td className="py-1.5 pr-2 text-left">{isTotal ? "Semana" : s.period.label}</td>
+                  {cols.map((c) => (
+                    <td
+                      key={c.key}
+                      className={clsx(
+                        "py-1.5 px-1 text-right",
+                        c.key === "gananciaNeta" && ((s.gananciaNeta >= 0 ? "text-brand-green" : "text-red-400") + " font-semibold")
+                      )}
+                    >
+                      {cell(s, c)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {/* celular */}
+      <div className="md:hidden space-y-1.5">
+        {rows.map((s, i) => {
+          const isTotal = i === 7;
+          const future = !isTotal && dayKey(s.period.start) > todayK;
+          return (
+            <details
+              key={isTotal ? "total" : s.period.start.toISOString()}
+              className={clsx("rounded-lg border bg-brand-surfaceLight px-3 py-2 text-xs", isTotal ? "border-brand-primary" : "border-brand-border", future && "opacity-40")}
+            >
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-3">
+                <span className="font-semibold">{isTotal ? "Semana (total)" : s.period.label}</span>
+                <span className={clsx("ml-auto font-semibold tabular-nums", s.gananciaNeta >= 0 ? "text-brand-green" : "text-red-400")}>
+                  {usd(s.gananciaNeta)}
+                </span>
+              </summary>
+              <div className="mt-1.5 space-y-0.5 border-t border-brand-border pt-1.5">
+                {cols.slice(0, 6).map((c) => (
+                  <div key={c.key} className="flex justify-between gap-3">
+                    <span className="text-brand-textMuted">{c.label}</span>
+                    <span className="tabular-nums">{cell(s, c)}</span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function HistoryList({ title, rows, selected, onPick }: { title: string; rows: NetSummary[]; selected: Period | null; onPick: (i: number) => void }) {
   return (
     <div className={cardCls}>
@@ -284,7 +431,7 @@ function HistoryList({ title, rows, selected, onPick }: { title: string; rows: N
 // ---------------- registros manuales ----------------
 
 type Draft = { fecha: string; tipo: GastoTipo; monto: string; nota: string };
-const emptyDraft = (): Draft => ({ fecha: dayKey(new Date()), tipo: "binance_comision", monto: "", nota: "" });
+const emptyDraft = (fecha: string = dayKey(new Date())): Draft => ({ fecha, tipo: "binance_comision", monto: "", nota: "" });
 
 function RegistroForm({
   initial,
@@ -369,25 +516,38 @@ function RegistroForm({
   );
 }
 
-function Registros({ period, registros, disabled, onChanged }: { period: Period; registros: GastoRegistro[]; disabled: boolean; onChanged: () => Promise<void> }) {
+function Registros({
+  period,
+  defaultDate,
+  registros,
+  disabled,
+  onChanged,
+}: {
+  period: Period;
+  defaultDate: string;
+  registros: GastoRegistro[];
+  disabled: boolean;
+  onChanged: () => Promise<void>;
+}) {
   const [editing, setEditing] = useState<string | null>(null);
   const list = registrosInPeriod(registros, period);
   const toBody = (d: Draft) => ({ fecha: d.fecha, tipo: d.tipo, montoUsd: Number(d.monto), nota: d.nota });
+  const periodName = period.kind === "day" ? "del día" : period.kind === "week" ? "de la semana" : "del mes";
 
   return (
-    <section className={clsx(cardCls, "mb-6")}>
-      <h2 className="font-bold text-sm mb-1">Registros manuales</h2>
+    <section className={clsx(cardCls, "mb-6")} data-testid="registros">
+      <h2 className="font-bold text-sm mb-1">{period.kind === "day" ? `Anotar gasto · ${period.label}` : "Registros manuales"}</h2>
       <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Anota aquí cada semana lo que metiste en Binance, las comisiones y otros gastos.
+        Anota las comisiones de Binance, otros gastos y el dinero que metiste en Binance. Puedes anotar varios el mismo día.
       </p>
-      <RegistroForm initial={emptyDraft()} submitLabel="Agregar" disabled={disabled} onSubmit={async (d) => {
+      <RegistroForm initial={emptyDraft(defaultDate)} submitLabel="Agregar" disabled={disabled} onSubmit={async (d) => {
         const err = await gastosWrite("registros", "POST", toBody(d));
         if (!err) await onChanged();
         return err;
       }} />
 
       <h3 className="mt-5 mb-2 text-xs font-bold break-words">
-        Registros de {period.kind === "week" ? "la semana" : "el mes"}: {period.label} ({list.length})
+        Registros {periodName}: {period.label} ({list.length})
       </h3>
       {list.length === 0 ? (
         <p className="text-xs text-brand-textMuted">No hay registros en este período.</p>

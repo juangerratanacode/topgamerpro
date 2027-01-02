@@ -6,6 +6,7 @@ import clsx from "clsx";
 import type { StoredOrder } from "@/lib/ordersStore";
 import { orderProfit, salesPct, SALES_PCT_LABEL } from "@/lib/profit";
 import { adminFetch } from "@/lib/adminFetch";
+import { WEEKDAY_NAMES, dayKey, recentDays } from "@/lib/netProfit";
 
 const STATUS_META: Record<OrderStatus, { label: string; className: string }> = {
   pendiente: { label: "Pendiente", className: "bg-brand-gold/15 text-brand-gold border-brand-gold/30" },
@@ -38,7 +39,7 @@ function startOfLocalDay(daysAgo: number) {
   return d.getTime();
 }
 
-type DateFilter = "all" | "today" | "last7" | "last30" | `month:${string}`;
+type DateFilter = "all" | "today" | "last7" | "last30" | `month:${string}` | `day:${string}`;
 
 function matchesDate(iso: string, f: DateFilter) {
   if (f === "all") return true;
@@ -46,6 +47,7 @@ function matchesDate(iso: string, f: DateFilter) {
   if (f === "today") return t >= startOfLocalDay(0);
   if (f === "last7") return t >= startOfLocalDay(6); // hoy + los 6 días anteriores
   if (f === "last30") return t >= startOfLocalDay(29);
+  if (f.startsWith("day:")) return dayKey(new Date(iso)) === f.slice(4);
   return localMonthKey(iso) === f.slice(6);
 }
 
@@ -88,7 +90,8 @@ function ProfitEditor({ order, onSaved }: { order: StoredOrder; onSaved: () => P
             Ganancia:{" "}
             <span className={p.gain >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
               ${p.gain.toFixed(2)} · {p.pct.toFixed(1)}%
-            </span>
+            </span>{" "}
+            de esta venta
             {p.partial ? " (parcial)" : ""}
           </>
         ) : (
@@ -167,6 +170,9 @@ export default function PedidosPage() {
   const { orders, hydrated, updateStatus, refresh } = useOrders();
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "all">("all");
+  const [weekday, setWeekday] = useState<number | "all">("all"); // 0 = domingo … 6 = sábado
+  const [showPctInfo, setShowPctInfo] = useState(false);
+  const days = recentDays(7);
 
   const months = useMemo(() => {
     const set = new Set(orders.map((o) => localMonthKey(o.createdAt)));
@@ -174,10 +180,13 @@ export default function PedidosPage() {
   }, [orders]);
 
   const matchesStatus = (o: StoredOrder) => statusFilter === "all" || o.status === statusFilter;
-  // Contador del botón "Hoy": respeta el filtro de estado elegido.
-  const todayCount = orders.filter((o) => matchesDate(o.createdAt, "today") && matchesStatus(o)).length;
+  const matchesWeekday = (o: StoredOrder) => weekday === "all" || new Date(o.createdAt).getDay() === weekday;
+  // Contador del botón "Hoy": respeta los filtros de estado y día de la semana.
+  const todayCount = orders.filter((o) => matchesDate(o.createdAt, "today") && matchesWeekday(o) && matchesStatus(o)).length;
 
-  const filtered = orders.filter((o) => matchesDate(o.createdAt, dateFilter) && matchesStatus(o));
+  // Fecha + día de la semana + estado, con la fecha local del dispositivo.
+  // El contador, las ventas confirmadas y la ganancia salen de esta misma lista.
+  const filtered = orders.filter((o) => matchesDate(o.createdAt, dateFilter) && matchesWeekday(o) && matchesStatus(o));
 
   const confirmedInFilter = filtered.filter((o) => o.status === "confirmado");
   const totalConfirmed = confirmedInFilter.reduce((acc, o) => acc + o.totalUsd, 0);
@@ -228,12 +237,33 @@ export default function PedidosPage() {
           className="bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 text-sm max-w-full"
         >
           <option value="all">Todas las fechas</option>
-          <option value="today">Hoy</option>
           <option value="last7">Últimos 7 días</option>
           <option value="last30">Últimos 30 días</option>
-          {months.map((m) => (
-            <option key={m} value={`month:${m}`}>
-              {monthLabel(m)}
+          <optgroup label="Días">
+            {days.map((d, i) => (
+              <option key={d.key} value={i === 0 ? "today" : `day:${d.key}`}>
+                {d.label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Meses">
+            {months.map((m) => (
+              <option key={m} value={`month:${m}`}>
+                {monthLabel(m)}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <select
+          aria-label="Día de la semana"
+          value={weekday}
+          onChange={(e) => setWeekday(e.target.value === "all" ? "all" : Number(e.target.value))}
+          className="bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 text-sm"
+        >
+          <option value="all">Todos los días</option>
+          {[1, 2, 3, 4, 5, 6, 0].map((d) => (
+            <option key={d} value={d}>
+              {WEEKDAY_NAMES[d]}
             </option>
           ))}
         </select>
@@ -259,8 +289,28 @@ export default function PedidosPage() {
             {profitSummary.revenue > 0 && (
               <span className="text-brand-textMuted"> · {profitPct.toFixed(1)}%</span>
             )}
+            <button
+              type="button"
+              aria-label="¿Cómo se calcula el porcentaje?"
+              aria-expanded={showPctInfo}
+              onClick={() => setShowPctInfo((v) => !v)}
+              className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full border border-brand-textMuted text-[10px] font-bold leading-none text-brand-textMuted align-middle hover:border-white hover:text-white"
+            >
+              i
+            </button>
           </div>
         </div>
+        {showPctInfo && (
+          <p
+            className="basis-full rounded-lg border border-brand-border bg-brand-surfaceLight px-3 py-2 text-xs text-brand-textMuted break-words"
+            data-testid="pct-info"
+          >
+            Ganancia total ÷ ventas totales de los pedidos filtrados. Es un promedio ponderado por monto, no el promedio de los
+            porcentajes de cada pedido.
+            {uncostedSales > 0.005 &&
+              ` Las ventas sin costo cargado ($${uncostedSales.toFixed(2)}) no entran en la cuenta, para no inflar el porcentaje.`}
+          </p>
+        )}
       </div>
       <p className="text-xs text-brand-textMuted mb-6" data-testid="filter-count">
         <span className="font-semibold text-white">{filtered.length}</span>{" "}

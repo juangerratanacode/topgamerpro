@@ -38,7 +38,7 @@ export interface GastoRegistro {
 }
 
 export interface Period {
-  kind: "week" | "month";
+  kind: "day" | "week" | "month";
   start: Date; // 00:00 local del primer día
   end: Date; // 00:00 local del día siguiente al último (exclusivo)
   label: string;
@@ -55,7 +55,7 @@ export function parseDayKey(k: string): Date {
   return new Date(y, m - 1, d);
 }
 
-function addDays(d: Date, n: number): Date {
+export function addDays(d: Date, n: number): Date {
   const r = new Date(d);
   r.setDate(r.getDate() + n);
   return r;
@@ -63,6 +63,41 @@ function addDays(d: Date, n: number): Date {
 
 function daysInMonth(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+}
+
+const WEEKDAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const MONTH_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+export const WEEKDAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+// "Hoy", "Ayer", "Anteayer" y después "Lun 29 dic" (fecha local del dispositivo).
+export function dayLabel(d: Date): string {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diff = Math.round((today.getTime() - day.getTime()) / 86400000);
+  if (diff === 0) return "Hoy";
+  if (diff === 1) return "Ayer";
+  if (diff === 2) return "Anteayer";
+  const base = `${WEEKDAY_SHORT[day.getDay()]} ${day.getDate()} ${MONTH_SHORT[day.getMonth()]}`;
+  // el año solo si el día es de hace más de ~6 meses (en la última semana sobra)
+  return Math.abs(diff) < 180 ? base : `${base} ${day.getFullYear()}`;
+}
+
+// Los últimos n días (hoy primero) como { key: "YYYY-MM-DD", label }.
+export function recentDays(n = 7): { key: string; label: string }[] {
+  const out: { key: string; label: string }[] = [];
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  for (let i = 0; i < n; i++) {
+    out.push({ key: dayKey(d), label: dayLabel(d) });
+    d.setDate(d.getDate() - 1);
+  }
+  return out;
+}
+
+export function dayPeriod(ref: Date): Period {
+  const start = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  return { kind: "day", start, end: addDays(start, 1), label: dayLabel(start) };
 }
 
 export function weekPeriod(ref: Date): Period {
@@ -83,6 +118,7 @@ export function monthPeriod(ref: Date): Period {
 }
 
 export function shiftPeriod(p: Period, n: number): Period {
+  if (p.kind === "day") return dayPeriod(addDays(p.start, n));
   if (p.kind === "week") return weekPeriod(addDays(p.start, 7 * n));
   return monthPeriod(new Date(p.start.getFullYear(), p.start.getMonth() + n, 1));
 }
