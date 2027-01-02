@@ -49,8 +49,8 @@ export function useOrders() {
   const [orders, setOrders] = useState<StoredOrder[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
-  const refresh = useCallback(() => {
-    fetchOrders().then((o) => {
+  const refresh = useCallback((): Promise<void> => {
+    return fetchOrders().then((o) => {
       setOrders(o);
       setHydrated(true);
     });

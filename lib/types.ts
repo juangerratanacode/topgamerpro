@@ -124,6 +124,8 @@ export interface CartItem {
   // Solo en pedidos que lee el admin: costo base del paquete al momento de
   // la venta (para calcular ganancia). Nunca se manda ni se usa en el carrito.
   costUsd?: number;
+  // Solo en pedidos del admin: el costo de esta línea fue corregido a mano.
+  costEdited?: boolean;
   icon?: PackageIcon; // respaldo genérico si no hay iconImageUrl (snapshot del paquete al agregar al carrito)
   iconImageUrl?: string;
 }

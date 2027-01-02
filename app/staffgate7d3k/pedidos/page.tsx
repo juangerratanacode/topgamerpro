@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { useOrders, type OrderStatus } from "@/lib/ordersStore";
 import clsx from "clsx";
-import { getItemPriceForMethod } from "@/lib/pricing";
 import type { StoredOrder } from "@/lib/ordersStore";
+import { orderProfit, salesPct, SALES_PCT_LABEL } from "@/lib/profit";
+import { adminFetch } from "@/lib/adminFetch";
 
 const STATUS_META: Record<OrderStatus, { label: string; className: string }> = {
   pendiente: { label: "Pendiente", className: "bg-brand-gold/15 text-brand-gold border-brand-gold/30" },
@@ -16,28 +17,11 @@ const METHOD_LABELS: Record<string, string> = {
   pago_movil_manual: "Pago Móvil",
 };
 
-// Ganancia de un pedido: solo cuenta las líneas con costo base cargado. El
-// ingreso se reparte proporcional al total realmente cobrado (así los
-// descuentos por puntos ya quedan descontados).
-function orderProfit(o: StoredOrder) {
-  const sumItems = o.items.reduce((a, it) => a + getItemPriceForMethod(it, o.payment.method) * it.quantity, 0);
-  const ratio = sumItems > 0 ? o.totalUsd / sumItems : 1;
-  let revenue = 0;
-  let cost = 0;
-  let partial = false;
-  for (const it of o.items) {
-    if (!(it.costUsd && it.costUsd > 0)) {
-      partial = true;
-      continue;
-    }
-    revenue += getItemPriceForMethod(it, o.payment.method) * it.quantity * ratio;
-    cost += it.costUsd * it.quantity;
-  }
-  return { gain: revenue - cost, cost, revenue, partial, hasCost: cost > 0 };
-}
-
-function monthKey(iso: string) {
-  return iso.slice(0, 7); // YYYY-MM
+// Mes y día según la hora del teléfono/computadora (igual que "hoy"), no UTC:
+// un pedido de las 9 pm del 31 en Venezuela es del 31, no del 1.
+function localMonthKey(iso: string) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function monthLabel(key: string) {
@@ -46,44 +30,172 @@ function monthLabel(key: string) {
   return date.toLocaleDateString("es-VE", { month: "long", year: "numeric" });
 }
 
+// Inicio (00:00 local) del día de hace N días. N=0 → hoy a las 00:00.
+function startOfLocalDay(daysAgo: number) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - daysAgo);
+  return d.getTime();
+}
+
+type DateFilter = "all" | "today" | "last7" | "last30" | `month:${string}`;
+
+function matchesDate(iso: string, f: DateFilter) {
+  if (f === "all") return true;
+  const t = new Date(iso).getTime();
+  if (f === "today") return t >= startOfLocalDay(0);
+  if (f === "last7") return t >= startOfLocalDay(6); // hoy + los 6 días anteriores
+  if (f === "last30") return t >= startOfLocalDay(29);
+  return localMonthKey(iso) === f.slice(6);
+}
+
+function ProfitEditor({ order, onSaved }: { order: StoredOrder; onSaved: () => Promise<void> }) {
+  const p = orderProfit(order);
+  const edited = order.items.some((it) => it.costEdited);
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send(body: { gainUsd: number } | { reset: true }) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await adminFetch(`/api/admin/orders/${order.id}/profit`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(data?.error ?? `Error ${res.status}`);
+        return;
+      }
+      await onSaved();
+      setOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo conectar con el servidor.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-1 max-w-full">
+      <span className="text-[11px] text-brand-textMuted text-right">
+        {p.hasCost ? (
+          <>
+            Ganancia:{" "}
+            <span className={p.gain >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
+              ${p.gain.toFixed(2)} · {p.pct.toFixed(1)}%
+            </span>
+            {p.partial ? " (parcial)" : ""}
+          </>
+        ) : (
+          "Sin costo cargado"
+        )}
+        {edited && (
+          <span className="ml-1 rounded border border-brand-gold/40 bg-brand-gold/10 px-1 text-[10px] font-semibold text-brand-gold">
+            editada
+          </span>
+        )}{" "}
+        {!open && (
+          <button
+            type="button"
+            onClick={() => {
+              setValue(p.hasCost ? p.gain.toFixed(2) : "");
+              setError(null);
+              setOpen(true);
+            }}
+            className="ml-1 text-[10px] font-semibold text-brand-primary hover:underline"
+          >
+            Editar
+          </button>
+        )}
+      </span>
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const n = Number(value.replace(",", "."));
+            if (!Number.isFinite(n) || value.trim() === "") {
+              setError("Escribe un número, por ejemplo 1.25");
+              return;
+            }
+            send({ gainUsd: n });
+          }}
+          className="flex flex-wrap items-center justify-end gap-1.5 text-[11px]"
+        >
+          <label className="text-brand-textMuted">
+            Ganancia $
+            <input
+              type="text"
+              inputMode="decimal"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              autoFocus
+              className="ml-1 w-20 bg-brand-bg border border-brand-border rounded px-1.5 py-0.5 text-white"
+            />
+          </label>
+          <button type="submit" disabled={busy} className="rounded bg-brand-primary px-2 py-0.5 font-semibold text-white disabled:opacity-50">
+            Guardar
+          </button>
+          {edited && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => send({ reset: true })}
+              className="rounded border border-brand-border px-2 py-0.5 font-semibold text-brand-gold disabled:opacity-50"
+            >
+              Restablecer
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => setOpen(false)} className="px-1 text-brand-textMuted hover:text-white">
+            Cancelar
+          </button>
+          <span className="basis-full text-right text-[10px] text-brand-textMuted">
+            Venta del pedido: ${order.totalUsd.toFixed(2)}. Solo cambia este pedido.
+          </span>
+          {error && <span className="basis-full text-right text-[10px] text-red-400">{error}</span>}
+        </form>
+      )}
+    </div>
+  );
+}
+
 export default function PedidosPage() {
-  const { orders, hydrated, updateStatus } = useOrders();
-  const [monthFilter, setMonthFilter] = useState<string>("all");
+  const { orders, hydrated, updateStatus, refresh } = useOrders();
+  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "all">("all");
-  const [onlyToday, setOnlyToday] = useState(false);
 
   const months = useMemo(() => {
-    const set = new Set(orders.map((o) => monthKey(o.createdAt)));
+    const set = new Set(orders.map((o) => localMonthKey(o.createdAt)));
     return Array.from(set).sort().reverse();
   }, [orders]);
 
-  const todayStr = new Date().toDateString();
-  const isToday = (iso: string) => new Date(iso).toDateString() === todayStr;
-  const todayCount = orders.filter((o) => isToday(o.createdAt)).length;
+  const matchesStatus = (o: StoredOrder) => statusFilter === "all" || o.status === statusFilter;
+  // Contador del botón "Hoy": respeta el filtro de estado elegido.
+  const todayCount = orders.filter((o) => matchesDate(o.createdAt, "today") && matchesStatus(o)).length;
 
-  const filtered = orders.filter((o) => {
-    if (onlyToday && !isToday(o.createdAt)) return false;
-    if (monthFilter !== "all" && monthKey(o.createdAt) !== monthFilter) return false;
-    if (statusFilter !== "all" && o.status !== statusFilter) return false;
-    return true;
-  });
+  const filtered = orders.filter((o) => matchesDate(o.createdAt, dateFilter) && matchesStatus(o));
 
-  const totalConfirmed = filtered
-    .filter((o) => o.status === "confirmado")
-    .reduce((acc, o) => acc + o.totalUsd, 0);
+  const confirmedInFilter = filtered.filter((o) => o.status === "confirmado");
+  const totalConfirmed = confirmedInFilter.reduce((acc, o) => acc + o.totalUsd, 0);
 
-  const profitSummary = filtered
-    .filter((o) => o.status === "confirmado")
-    .reduce(
-      (acc, o) => {
-        const p = orderProfit(o);
-        acc.gain += p.gain;
-        acc.cost += p.cost;
-        return acc;
-      },
-      { gain: 0, cost: 0 }
-    );
-  const profitPct = profitSummary.cost > 0 ? (profitSummary.gain / profitSummary.cost) * 100 : 0;
+  // Ganancia de los confirmados que se ven. El % es ganancia ÷ ventas de las
+  // líneas que tienen costo (si todas lo tienen, es ganancia ÷ "Ventas confirmadas").
+  const profitSummary = confirmedInFilter.reduce(
+    (acc, o) => {
+      const p = orderProfit(o);
+      acc.gain += p.gain;
+      acc.cost += p.cost;
+      acc.revenue += p.revenue;
+      return acc;
+    },
+    { gain: 0, cost: 0, revenue: 0 }
+  );
+  const profitPct = salesPct(profitSummary.gain, profitSummary.revenue);
+  const uncostedSales = totalConfirmed - profitSummary.revenue;
 
   if (!hydrated) {
     return <div className="max-w-5xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
@@ -97,12 +209,12 @@ export default function PedidosPage() {
         verifiques el pago y hagas la recarga, o rechazado si el comprobante no es válido.
       </p>
 
-      <div className="flex flex-wrap gap-3 mb-6">
+      <div className="flex flex-wrap gap-3 mb-3">
         <button
           type="button"
-          onClick={() => setOnlyToday((v) => !v)}
+          onClick={() => setDateFilter((v) => (v === "today" ? "all" : "today"))}
           className={`rounded-lg px-4 py-2 text-sm font-semibold border transition-colors ${
-            onlyToday
+            dateFilter === "today"
               ? "bg-brand-primary text-white border-brand-primary"
               : "bg-brand-surfaceLight border-brand-border hover:border-brand-primary"
           }`}
@@ -110,18 +222,23 @@ export default function PedidosPage() {
           Pedidos de hoy ({todayCount})
         </button>
         <select
-          value={monthFilter}
-          onChange={(e) => setMonthFilter(e.target.value)}
-          className="bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 text-sm"
+          aria-label="Fecha"
+          value={dateFilter}
+          onChange={(e) => setDateFilter(e.target.value as DateFilter)}
+          className="bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 text-sm max-w-full"
         >
-          <option value="all">Todos los meses</option>
+          <option value="all">Todas las fechas</option>
+          <option value="today">Hoy</option>
+          <option value="last7">Últimos 7 días</option>
+          <option value="last30">Últimos 30 días</option>
           {months.map((m) => (
-            <option key={m} value={m}>
+            <option key={m} value={`month:${m}`}>
               {monthLabel(m)}
             </option>
           ))}
         </select>
         <select
+          aria-label="Estado"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as OrderStatus | "all")}
           className="bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 text-sm"
@@ -131,7 +248,7 @@ export default function PedidosPage() {
           <option value="confirmado">Confirmado</option>
           <option value="rechazado">Rechazado</option>
         </select>
-        <div className="ml-auto flex flex-wrap gap-3">
+        <div className="sm:ml-auto flex flex-wrap gap-3">
           <div className="bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
             <span className="text-brand-textMuted">Ventas confirmadas: </span>
             <span className="font-bold text-brand-green">${totalConfirmed.toFixed(2)}</span>
@@ -139,33 +256,43 @@ export default function PedidosPage() {
           <div className="bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
             <span className="text-brand-textMuted">Ganancia: </span>
             <span className="font-bold text-brand-green">${profitSummary.gain.toFixed(2)}</span>
-            {profitSummary.cost > 0 && (
+            {profitSummary.revenue > 0 && (
               <span className="text-brand-textMuted"> · {profitPct.toFixed(1)}%</span>
             )}
           </div>
         </div>
       </div>
+      <p className="text-xs text-brand-textMuted mb-6" data-testid="filter-count">
+        <span className="font-semibold text-white">{filtered.length}</span>{" "}
+        {filtered.length === 1 ? "pedido coincide" : "pedidos coinciden"} con el filtro
+        {statusFilter === "all" && confirmedInFilter.length !== filtered.length
+          ? ` (${confirmedInFilter.length} confirmados)`
+          : ""}
+        . El % es {SALES_PCT_LABEL} (ganancia ÷ venta)
+        {uncostedSales > 0.005 ? `; $${uncostedSales.toFixed(2)} vendidos sin costo cargado no entran en la ganancia` : ""}.
+      </p>
 
       {filtered.length === 0 && (
-        <p className="text-sm text-brand-textMuted">{onlyToday ? "Hoy todavía no hay pedidos con estos filtros." : "No hay pedidos con estos filtros todavía."}</p>
+        <p className="text-sm text-brand-textMuted">{dateFilter === "today" ? "Hoy todavía no hay pedidos con estos filtros." : "No hay pedidos con estos filtros todavía."}</p>
       )}
 
       <div className="space-y-3">
         {filtered.map((order) => (
           <div key={order.id} className="bg-brand-surface border border-brand-border rounded-2xl p-4">
             <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-              <div>
-                <div className="font-bold text-sm">
-                  #{order.id} — {order.customer.firstName} {order.customer.lastName}
+              <div className="min-w-0 flex-1">
+                <div className="font-bold text-sm break-words">
+                  {order.customer.firstName} {order.customer.lastName}
                 </div>
-                <div className="text-xs text-brand-textMuted">
+                <div className="text-[10px] text-brand-textMuted break-all">#{order.id}</div>
+                <div className="text-xs text-brand-textMuted break-all">
                   {order.customer.email} · {order.customer.phone}
                 </div>
                 <div className="text-xs text-brand-textMuted">
                   {new Date(order.createdAt).toLocaleString("es-VE")}
                 </div>
               </div>
-              <div className="flex flex-col items-end gap-1 shrink-0">
+              <div className="flex flex-col items-end gap-1 ml-auto max-w-full">
                 <span
                   className={clsx(
                     "text-xs font-semibold border rounded-full px-3 py-1",
@@ -174,25 +301,12 @@ export default function PedidosPage() {
                 >
                   {STATUS_META[order.status].label}
                 </span>
-                {(() => {
-                  const p = orderProfit(order);
-                  if (!p.hasCost) return <span className="text-[11px] text-brand-textMuted">Sin costo cargado</span>;
-                  const pct = (p.gain / p.cost) * 100;
-                  return (
-                    <span className="text-[11px] text-brand-textMuted">
-                      Ganancia:{" "}
-                      <span className={p.gain >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
-                        ${p.gain.toFixed(2)} · {pct.toFixed(1)}%
-                      </span>
-                      {p.partial ? " (parcial)" : ""}
-                    </span>
-                  );
-                })()}
+                <ProfitEditor order={order} onSaved={refresh} />
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-4 mb-3">
-              <div className="text-sm space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
+              <div className="min-w-0 text-sm space-y-2 break-words">
                 {order.items.map((item, i) => (
                   <div key={i}>
                     <div className="text-brand-textMuted">
@@ -245,7 +359,7 @@ export default function PedidosPage() {
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={async () => {
                   const error = await updateStatus(order.id, "confirmado");

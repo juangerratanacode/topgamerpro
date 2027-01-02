@@ -448,6 +448,14 @@ export async function GET(req: NextRequest) {
         if (snap?.cost_usd != null) return Number(snap.cost_usd);
         return it.variation_id ? currentCost.get(it.variation_id) : undefined;
       })(),
+      // "editada": el costo guardado de esta línea no coincide con el costo
+      // actual del catálogo (lo cambió el admin desde Pedidos → Editar).
+      costEdited: (() => {
+        const snap = Array.isArray(it.order_item_costs) ? it.order_item_costs[0] : it.order_item_costs;
+        if (snap?.cost_usd == null) return false;
+        const cat = it.variation_id ? currentCost.get(it.variation_id) : undefined;
+        return cat == null || Math.abs(cat - Number(snap.cost_usd)) > 0.000001;
+      })(),
     })),
     currency: o.currency,
     payment: {

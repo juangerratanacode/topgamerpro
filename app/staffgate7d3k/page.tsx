@@ -8,6 +8,7 @@ import { useOrders } from "@/lib/ordersStore";
 import { useStorefrontProducts } from "@/lib/adminStore";
 import AnimatedCounter from "@/components/AnimatedCounter";
 import { getItemPriceForMethod } from "@/lib/pricing";
+import { SALES_PCT_LABEL, salesPct } from "@/lib/profit";
 
 const container = {
   hidden: {},
@@ -152,12 +153,13 @@ export default function AdminDashboard() {
     return {
       hasData: cost > 0,
       gain,
-      markupPct: cost > 0 ? (gain / cost) * 100 : 0,
-      marginPct: revenue > 0 ? (gain / revenue) * 100 : 0,
+      revenue,
+      // Un solo porcentaje en todo el panel: ganancia ÷ ventas.
+      pct: salesPct(gain, revenue),
       unitsNoCost,
       noCostList: Array.from(noCost.entries()).sort((a, b) => b[1] - a[1]),
       packages: Array.from(byPackage.values())
-        .map((p) => ({ ...p, gain: p.revenue - p.cost, markupPct: p.cost > 0 ? ((p.revenue - p.cost) / p.cost) * 100 : 0 }))
+        .map((p) => ({ ...p, gain: p.revenue - p.cost, pct: salesPct(p.revenue - p.cost, p.revenue) }))
         .sort((a, b) => b.gain - a.gain)
         .slice(0, 8),
       months: Array.from(byMonth.entries())
@@ -166,7 +168,7 @@ export default function AdminDashboard() {
         .map(([m, v]) => ({
           month: m,
           gain: v.revenue - v.cost,
-          markupPct: v.cost > 0 ? ((v.revenue - v.cost) / v.cost) * 100 : 0,
+          pct: salesPct(v.revenue - v.cost, v.revenue),
           orders: (ordersByMonth.get(m) ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
         })),
     };
@@ -190,7 +192,7 @@ export default function AdminDashboard() {
         variants={container}
         initial="hidden"
         animate="show"
-        className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8"
       >
         <StatCard
           label="Ventas confirmadas"
@@ -222,7 +224,7 @@ export default function AdminDashboard() {
         transition={{ delay: 0.1, duration: 0.4 }}
         className="bg-brand-surface border border-brand-border rounded-2xl p-5 mb-8"
       >
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="font-bold text-sm">Ganancia y rentabilidad</h2>
           <Link href="/staffgate7d3k/catalogo" className="text-xs text-brand-primary font-semibold hover:underline">
             Cargar costos base →
@@ -235,74 +237,74 @@ export default function AdminDashboard() {
           </p>
         ) : (
           <>
-            <div className="grid sm:grid-cols-3 gap-3 mb-5">
-              <div className="bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+              <div className="min-w-0 bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
                 <p className="text-xs text-brand-textMuted mb-1">Ganancia neta</p>
-                <p className="text-2xl font-black text-brand-green">${profit.gain.toFixed(2)}</p>
+                <p className="text-2xl font-black text-brand-green break-words">${profit.gain.toFixed(2)}</p>
+                <p className="text-[10px] text-brand-textMuted break-words">sobre ${profit.revenue.toFixed(2)} vendidos con costo cargado</p>
               </div>
-              <div className="bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
-                <p className="text-xs text-brand-textMuted mb-1">Ganancia sobre el costo</p>
-                <p className="text-2xl font-black">{profit.markupPct.toFixed(1)}%</p>
-                <p className="text-[10px] text-brand-textMuted">costo $1 → vendes a ${(1 + profit.markupPct / 100).toFixed(2)}</p>
-              </div>
-              <div className="bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
-                <p className="text-xs text-brand-textMuted mb-1">Margen sobre la venta</p>
-                <p className="text-2xl font-black">{profit.marginPct.toFixed(1)}%</p>
-                <p className="text-[10px] text-brand-textMuted">de cada $1 cobrado te quedan ${(profit.marginPct / 100).toFixed(2)}</p>
+              <div className="min-w-0 bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
+                <p className="text-xs text-brand-textMuted mb-1">{SALES_PCT_LABEL}</p>
+                <p className="text-2xl font-black">{profit.pct.toFixed(1)}%</p>
+                <p className="text-[10px] text-brand-textMuted break-words">de cada $1 cobrado te quedan ${(profit.pct / 100).toFixed(2)}</p>
               </div>
             </div>
-            <div className="grid lg:grid-cols-2 gap-5">
-              <div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="min-w-0">
                 <h3 className="text-xs font-bold mb-2">Paquetes más rentables</h3>
                 <div className="space-y-1.5">
                   {profit.packages.map((p) => (
-                    <div key={p.name} className="flex items-center justify-between text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2">
-                      <div className="min-w-0 pr-3">
-                        <div className="font-semibold truncate">{p.name}</div>
+                    <div key={p.name} className="flex items-center justify-between gap-3 text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold break-words">{p.name}</div>
                         <div className="text-brand-textMuted">{p.units} vendidos</div>
                       </div>
                       <div className="text-right shrink-0">
                         <div className="font-semibold text-brand-green">${p.gain.toFixed(2)}</div>
-                        <div className="text-brand-textMuted">{p.markupPct.toFixed(1)}%</div>
+                        <div className="text-brand-textMuted">{p.pct.toFixed(1)}%</div>
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-xs font-bold mb-2">Ganancia mes a mes</h3>
+                <p className="text-[10px] text-brand-textMuted mb-2">Ganancia en $ · {SALES_PCT_LABEL}</p>
                 <div className="space-y-1.5">
                   {profit.months.map((m) => (
                     <div key={m.month}>
                       <button
                         type="button"
                         onClick={() => setOpenMonth(openMonth === m.month ? null : m.month)}
-                        className="w-full flex items-center justify-between text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 hover:border-brand-primary transition-colors"
+                        className="w-full flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-left text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2 hover:border-brand-primary transition-colors"
                       >
-                        <span className="font-semibold">
+                        <span className="font-semibold min-w-0 break-words">
                           {openMonth === m.month ? "▾" : "▸"} {m.month}{" "}
                           <span className="text-brand-textMuted font-normal">({m.orders.length} pedidos)</span>
                         </span>
-                        <span>
+                        <span className="ml-auto whitespace-nowrap">
                           <span className="font-semibold text-brand-green">${m.gain.toFixed(2)}</span>
-                          <span className="text-brand-textMuted"> · {m.markupPct.toFixed(1)}%</span>
+                          <span className="text-brand-textMuted"> · {m.pct.toFixed(1)}%</span>
                         </span>
                       </button>
                       {openMonth === m.month && (
-                        <div className="mt-1.5 mb-2 ml-2 space-y-1 max-h-80 overflow-y-auto pr-1">
+                        <div className="mt-1.5 mb-2 ml-2 space-y-1 max-h-80 overflow-y-auto overflow-x-hidden pr-1">
                           {m.orders.map((od) => {
                             const g = od.revenue - od.cost;
-                            const pct = od.cost > 0 ? (g / od.cost) * 100 : 0;
+                            const pct = salesPct(g, od.revenue);
                             return (
                               <div
                                 key={od.id}
-                                className="flex items-center justify-between gap-3 text-[11px] bg-brand-bg border border-brand-border rounded-lg px-3 py-1.5"
+                                className="flex items-start justify-between gap-3 text-[11px] bg-brand-bg border border-brand-border rounded-lg px-3 py-1.5"
                               >
-                                <div className="min-w-0">
-                                  <div className="font-semibold truncate">
-                                    {od.name || "Cliente"} · {new Date(od.createdAt).toLocaleDateString("es-VE")}
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-semibold break-words">
+                                    {od.name || "Cliente"}{" "}
+                                    <span className="text-brand-textMuted font-normal whitespace-nowrap">
+                                      · {new Date(od.createdAt).toLocaleDateString("es-VE")}
+                                    </span>
                                   </div>
-                                  <div className="text-brand-textMuted truncate">
+                                  <div className="text-brand-textMuted break-words">
                                     {od.items}
                                     {od.partial ? " (algunas líneas sin costo)" : ""}
                                   </div>
@@ -381,12 +383,12 @@ export default function AdminDashboard() {
         </div>
       </motion.div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <motion.div
           initial={{ opacity: 0, x: -16 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: 0.2, duration: 0.4 }}
-          className="bg-brand-surface border border-brand-border rounded-2xl p-5"
+          className="min-w-0 bg-brand-surface border border-brand-border rounded-2xl p-5"
         >
           <h2 className="font-bold text-sm mb-4">Juegos más vendidos</h2>
           {stats.topProducts.length === 0 ? (
@@ -400,11 +402,11 @@ export default function AdminDashboard() {
                 const pct = Math.max(8, (revenue / max) * 100);
                 return (
                   <div key={name}>
-                    <div className="flex justify-between text-xs mb-1">
-                      <span className="font-semibold">
+                    <div className="flex justify-between gap-3 text-xs mb-1">
+                      <span className="font-semibold min-w-0 break-words">
                         {i + 1}. {name}
                       </span>
-                      <span className="text-brand-green font-semibold">${revenue.toFixed(2)}</span>
+                      <span className="text-brand-green font-semibold shrink-0">${revenue.toFixed(2)}</span>
                     </div>
                     <div className="h-2 bg-brand-surfaceLight rounded-full overflow-hidden">
                       <motion.div
@@ -425,7 +427,7 @@ export default function AdminDashboard() {
           initial={{ opacity: 0, x: 16 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: 0.25, duration: 0.4 }}
-          className="bg-brand-surface border border-brand-border rounded-2xl p-5"
+          className="min-w-0 bg-brand-surface border border-brand-border rounded-2xl p-5"
         >
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-bold text-sm">Pedidos recientes</h2>
@@ -440,17 +442,17 @@ export default function AdminDashboard() {
               {stats.recent.map((o) => (
                 <div
                   key={o.id}
-                  className="flex items-center justify-between text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2"
+                  className="flex items-center justify-between gap-3 text-xs bg-brand-surfaceLight border border-brand-border rounded-lg px-3 py-2"
                 >
-                  <div>
-                    <div className="font-semibold">
+                  <div className="min-w-0">
+                    <div className="font-semibold break-words">
                       {o.customer.firstName} {o.customer.lastName}
                     </div>
                     <div className="text-brand-textMuted">
                       {new Date(o.createdAt).toLocaleDateString("es-VE")}
                     </div>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <div className="font-semibold text-brand-green">${o.totalUsd.toFixed(2)}</div>
                     <div
                       className={
