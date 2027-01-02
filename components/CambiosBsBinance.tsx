@@ -10,6 +10,9 @@ import { saldosWrite } from "@/lib/saldosStore";
 
 const fieldCls = "block min-w-0 text-xs font-semibold text-brand-textMuted";
 const inputCls = "mt-1 block w-full min-w-0 min-h-[44px] bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-base sm:text-sm text-white";
+// iPhone (Safari) le da al input de fecha un ancho propio y se sale de la pantalla:
+// sin apariencia nativa, ancho 100% y min-width 0 queda igual de ancho que los demás campos.
+const dateInputCls = inputCls + " max-w-full box-border appearance-none [-webkit-appearance:none] text-left [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:min-h-[1.5em]";
 const btn = "min-h-[44px] rounded-lg border border-brand-border px-3 whitespace-nowrap";
 const todayKey = () => {
   const d = new Date();
@@ -60,7 +63,7 @@ function CambioForm({
     >
       <label className={fieldCls}>
         Fecha
-        <input type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} className={inputCls} />
+        <input type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} className={dateInputCls} />
       </label>
       <label className={fieldCls}>
         Bs enviados

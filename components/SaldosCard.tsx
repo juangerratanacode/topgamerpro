@@ -47,6 +47,7 @@ function Cuenta({
   onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +66,20 @@ function Cuenta({
           {estimado !== null && (
             <p className="mt-1 text-xs text-brand-textMuted break-words" data-testid={`saldo-${cuenta}-estimado`}>
               Estimado ahora: <span className="font-semibold">{fmt(estimado)}</span>
+              <button
+                type="button"
+                aria-label="¿Qué es el estimado?"
+                aria-expanded={showInfo}
+                onClick={() => setShowInfo((v) => !v)}
+                className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full border border-brand-textMuted align-middle text-[10px] font-bold leading-none hover:border-white hover:text-white"
+              >
+                i
+              </button>
+              {showInfo && (
+                <span className="mt-1 block rounded-lg border border-brand-border bg-brand-bg px-2 py-1 text-[11px]" data-testid={`saldo-${cuenta}-info`}>
+                  Estimado = tu último saldo + lo que entró − lo que salió desde entonces.
+                </span>
+              )}
               {cambio && detalle ? <span className="block text-[11px]">{detalle}</span> : null}
               {!cambio && <span className="block text-[11px]">Sin movimientos desde la última actualización.</span>}
             </p>
@@ -232,11 +247,6 @@ export default function SaldosCard({
               onSaved={saldos.refresh}
             />
           </div>
-          <p className="mt-3 text-[11px] text-brand-textMuted break-words">
-            El número grande es el último saldo real que escribiste. El estimado le suma y resta lo que pasó después: en Bs,
-            + pagos móviles confirmados − Bs pasados a Binance; en Binance, + dólares recibidos − costo de los paquetes
-            vendidos − comisiones. Cuando escribes el saldo real, ese pasa a ser el nuevo punto de partida.
-          </p>
         </>
       )}
     </section>

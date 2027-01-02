@@ -439,6 +439,9 @@ const emptyDraft = (fecha: string = dayKey(new Date())): Draft => ({
 const allowsBs = (t: GastoTipo) => t === "binance_comision" || t === "binance_deposito";
 const fieldCls = "block min-w-0 text-xs font-semibold text-brand-textMuted";
 const touchInputCls = "mt-1 block w-full min-w-0 min-h-[44px] bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-base sm:text-sm text-white";
+// iPhone (Safari) le da al input de fecha un ancho propio y se sale de la pantalla:
+// sin apariencia nativa, ancho 100% y min-width 0 queda igual de ancho que los demás campos.
+const dateInputCls = touchInputCls + " max-w-full box-border appearance-none [-webkit-appearance:none] text-left [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:min-h-[1.5em]";
 const fmtBs = (n: number) => n.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtTasa = (n: number) => n.toLocaleString("es-VE", { maximumFractionDigits: 4 });
 // Bs → USD redondeado a centavos (el servidor hace el mismo cálculo).
@@ -507,7 +510,7 @@ function RegistroForm({
     >
       <label className={fieldCls}>
         Fecha
-        <input type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} className={touchInputCls} />
+        <input type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} className={dateInputCls} />
       </label>
       <label className={fieldCls}>
         Tipo
