@@ -1,6 +1,6 @@
 "use client";
 
-// Tarjeta "Mis saldos": saldo real de Binance (USD) y de bolívares, con su
+// Tarjeta "Mis saldos": saldo real de Binance (USD), bolívares y Zinli (USD), con su
 // estimado automático desde la última actualización. La usan el Resumen y
 // Gastos con el mismo dato (useSaldos → /api/admin/saldos).
 import { useState } from "react";
@@ -9,7 +9,7 @@ import type { StoredOrder } from "@/lib/ordersStore";
 import type { GastoRegistro } from "@/lib/netProfit";
 import { useCurrency } from "@/lib/currencyStore";
 import { formatBs } from "@/lib/bolivares";
-import { estimarBinance, estimarBs, parseBs, parseUsd, type Saldo } from "@/lib/saldos";
+import { estimarBinance, estimarBs, estimarZinli, parseBs, parseUsd, type Saldo } from "@/lib/saldos";
 import { saldosWrite, type useSaldos } from "@/lib/saldosStore";
 
 type SaldosState = ReturnType<typeof useSaldos>;
@@ -22,10 +22,11 @@ const inputCls = "block w-full min-w-0 min-h-[44px] bg-brand-bg border border-br
 const btn = "min-h-[44px] rounded-lg px-4 text-sm font-semibold";
 
 // Logos solo del panel admin (public/admin/), dentro de un recuadro blanco.
-const LOGOS = {
+// Zinli todavía no tiene logo: su tarjeta va sin él.
+const LOGOS: Partial<Record<"binance" | "bs" | "zinli", { src: string; alt: string; cls: string }>> = {
   binance: { src: "/admin/logodebinance.svg", alt: "Logo de Binance", cls: "scale-[2]" }, // el SVG trae mucho margen
   bs: { src: "/admin/logodebnc.png", alt: "Logo de BNC", cls: "" },
-} as const;
+};
 
 function Cuenta({
   titulo,
@@ -41,7 +42,7 @@ function Cuenta({
   onSaved,
 }: {
   titulo: string;
-  cuenta: "binance" | "bs";
+  cuenta: "binance" | "bs" | "zinli";
   saldo: Saldo | null;
   estimado: number | null;
   detalle: string | null;
@@ -59,21 +60,24 @@ function Cuenta({
   const [error, setError] = useState<string | null>(null);
   const cambio = estimado !== null && saldo !== null && Math.abs(estimado - saldo.monto) >= 0.005;
   const diff = saldo && saldo.estimado !== null ? saldo.monto - saldo.estimado : null;
+  const logo = LOGOS[cuenta];
 
   return (
     <div className="min-w-0 rounded-xl border border-brand-border bg-brand-surfaceLight p-4" data-testid={`saldo-${cuenta}`}>
       <div className="flex items-center gap-2.5 min-w-0">
-        <span className="shrink-0 flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-white p-1">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={LOGOS[cuenta].src}
-            alt={LOGOS[cuenta].alt}
-            width={28}
-            height={28}
-            className={clsx("h-7 w-7 rounded-md object-contain", LOGOS[cuenta].cls)}
-            data-testid={`saldo-${cuenta}-logo`}
-          />
-        </span>
+        {logo && (
+          <span className="shrink-0 flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-white p-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={logo.src}
+              alt={logo.alt}
+              width={28}
+              height={28}
+              className={clsx("h-7 w-7 rounded-md object-contain", logo.cls)}
+              data-testid={`saldo-${cuenta}-logo`}
+            />
+          </span>
+        )}
         <p className="min-w-0 text-xs font-semibold text-brand-textMuted break-words">{titulo}</p>
       </div>
       {saldo ? (
@@ -115,7 +119,10 @@ function Cuenta({
           )}
         </>
       ) : (
-        <p className="mt-1 text-sm text-brand-textMuted">Todavía no escribiste este saldo.</p>
+        <>
+          <p className="mt-1 text-sm text-brand-textMuted">Todavía no escribiste este saldo.</p>
+          {aviso && <p className="mt-1 text-[11px] text-brand-gold break-words">{aviso}</p>}
+        </>
       )}
 
       {editing ? (
@@ -198,7 +205,8 @@ export default function SaldosCard({
   className?: string;
 }) {
   const { rates } = useCurrency();
-  const eBin = saldos.binance ? estimarBinance(saldos.binance, orders, saldos.cambios, registros) : null;
+  const eBin = saldos.binance ? estimarBinance(saldos.binance, orders, saldos.cambios, registros, saldos.zinliPases) : null;
+  const eZin = saldos.zinli ? estimarZinli(saldos.zinli, saldos.zinliPases, saldos.zinliPagos) : null;
   const eBs = saldos.bs ? estimarBs(saldos.bs, orders, saldos.cambios, rates.VES) : null;
 
   const detBin = eBin
@@ -206,6 +214,7 @@ export default function SaldosCard({
         eBin.recibidos > 0 && `+${usd(eBin.recibidos)} recibidos de Bs`,
         eBin.costoPaquetes > 0 && `−${usd(eBin.costoPaquetes)} en paquetes (${eBin.pedidos} ${eBin.pedidos === 1 ? "pedido" : "pedidos"})`,
         eBin.comisiones > 0 && `−${usd(eBin.comisiones)} en comisiones`,
+        eBin.aZinli > 0 && `−${usd(eBin.aZinli)} pasados a Zinli`,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -214,6 +223,15 @@ export default function SaldosCard({
     ? [
         eBs.ingresoBs > 0 && `+${formatBs(eBs.ingresoBs)} de ${eBs.pedidos} ${eBs.pedidos === 1 ? "pago móvil" : "pagos móviles"}`,
         eBs.enviadosBs > 0 && `−${formatBs(eBs.enviadosBs)} pasados a Binance`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
+
+  const detZin = eZin
+    ? [
+        eZin.recibidos > 0 && `+${usd(eZin.recibidos)} recibidos de Binance`,
+        eZin.pagado > 0 && `−${usd(eZin.pagado)} en ${eZin.pagos} ${eZin.pagos === 1 ? "pago" : "pagos"}`,
       ]
         .filter(Boolean)
         .join(" · ")
@@ -230,7 +248,7 @@ export default function SaldosCard({
       ) : saldos.error && !saldos.loaded ? null : (
         <>
           {saldos.error && <p className="mb-2 text-xs text-red-400 break-words">{saldos.error}</p>}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <Cuenta
               titulo="Binance (USD)"
               cuenta="binance"
@@ -263,6 +281,19 @@ export default function SaldosCard({
               parse={parseBs}
               placeholder={eBs ? eBs.estimado.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "12.345,67"}
               disabled={!saldos.loaded}
+              onSaved={saldos.refresh}
+            />
+            <Cuenta
+              titulo="Zinli (USD)"
+              cuenta="zinli"
+              saldo={saldos.zinli}
+              estimado={eZin ? eZin.estimado : null}
+              detalle={detZin}
+              aviso={saldos.zinliMissing ? "Para guardar el saldo de Zinli falta correr scripts/zinli.sql en Supabase." : null}
+              fmt={usd}
+              parse={parseUsd}
+              placeholder={eZin ? eZin.estimado.toFixed(2) : "0.00"}
+              disabled={!saldos.loaded || saldos.zinliMissing}
               onSaved={saldos.refresh}
             />
           </div>

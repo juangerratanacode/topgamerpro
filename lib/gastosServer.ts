@@ -56,3 +56,6 @@ export function cleanText(v: unknown, max: number): string | null {
 
 // Aviso cuando faltan las tablas de saldos (scripts/saldos.sql).
 export const SALDOS_SQL_MSG = "Faltan las tablas de saldos: corre scripts/saldos.sql en Supabase.";
+
+// Aviso cuando faltan las tablas de Zinli (scripts/zinli.sql).
+export const ZINLI_SQL_MSG = "Faltan las tablas de Zinli: corre scripts/zinli.sql en Supabase.";

@@ -1,16 +1,20 @@
 "use client";
 
-// Saldos (Binance y Bs) y cambios de Bs a Binance desde /api/admin/saldos
+// Saldos (Binance, Bs y Zinli), cambios de Bs a Binance, pases a Zinli y pagos con Zinli desde /api/admin/saldos
 // (solo admin, con el token de sesión). Un solo lugar para el dato: la
 // tarjeta "Mis saldos" del Resumen y la de Gastos leen lo mismo.
 import { useCallback, useEffect, useState } from "react";
 import { adminFetch } from "./adminFetch";
-import type { CambioBs, Saldo } from "./saldos";
+import type { CambioBs, PagoZinli, PaseZinli, Saldo } from "./saldos";
 
 export function useSaldos() {
   const [binance, setBinance] = useState<Saldo | null>(null);
   const [bs, setBs] = useState<Saldo | null>(null);
   const [cambios, setCambios] = useState<CambioBs[]>([]);
+  const [zinli, setZinli] = useState<Saldo | null>(null);
+  const [zinliPases, setZinliPases] = useState<PaseZinli[]>([]);
+  const [zinliPagos, setZinliPagos] = useState<PagoZinli[]>([]);
+  const [zinliMissing, setZinliMissing] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [missingTables, setMissingTables] = useState(false);
@@ -26,6 +30,10 @@ export function useSaldos() {
         setBinance(data?.binance ?? null);
         setBs(data?.bs ?? null);
         setCambios(Array.isArray(data?.cambios) ? data.cambios : []);
+        setZinli(data?.zinli ?? null);
+        setZinliPases(Array.isArray(data?.zinliPases) ? data.zinliPases : []);
+        setZinliPagos(Array.isArray(data?.zinliPagos) ? data.zinliPagos : []);
+        setZinliMissing(!!data?.zinliMissing);
         setError(null);
         setMissingTables(false);
       }
@@ -40,7 +48,7 @@ export function useSaldos() {
     refresh();
   }, [refresh]);
 
-  return { binance, bs, cambios, loaded, error, missingTables, refresh };
+  return { binance, bs, cambios, zinli, zinliPases, zinliPagos, zinliMissing, loaded, error, missingTables, refresh };
 }
 
 // Escritura a /api/admin/saldos o /api/admin/saldos/<path>. Devuelve el error o null.

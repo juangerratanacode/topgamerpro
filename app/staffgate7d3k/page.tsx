@@ -202,10 +202,10 @@ export default function AdminDashboard() {
   const net = useMemo(() => {
     const now = new Date();
     return {
-      month: netSummary(orders, gastos.registros, monthPeriod(now), saldos.cambios),
-      week: netSummary(orders, gastos.registros, weekPeriod(now), saldos.cambios),
+      month: netSummary(orders, gastos.registros, monthPeriod(now), saldos.cambios, saldos.zinliPases),
+      week: netSummary(orders, gastos.registros, weekPeriod(now), saldos.cambios, saldos.zinliPases),
     };
-  }, [orders, gastos.registros, saldos.cambios]);
+  }, [orders, gastos.registros, saldos.cambios, saldos.zinliPases]);
 
   if (!hydrated) {
     return <div className="max-w-6xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
@@ -277,6 +277,7 @@ export default function AdminDashboard() {
                 (s.costoCambio > 0
                   ? ` − costo del cambio $${s.costoCambio.toFixed(2)}`
                   : ` + ganancia por cambio $${(-s.costoCambio).toFixed(2)}`)}
+              {Math.abs(s.costoZinli) >= 0.005 && ` − costo Zinli $${s.costoZinli.toFixed(2)}`}
             </p>
             {gastos.missingTables && (
               <p className="mt-1 text-[11px] text-brand-gold">Sin gastos todavía: falta correr scripts/gastos.sql.</p>

@@ -14,18 +14,18 @@ import { dayKey, type Period } from "@/lib/netProfit";
 import { calcCambio, parseBs, parseUsd, resumenCambios, tasaCambio, type CambioBs } from "@/lib/saldos";
 import { saldosWrite } from "@/lib/saldosStore";
 
-const fieldCls = "block min-w-0 text-xs font-semibold text-brand-textMuted";
-const inputCls = "mt-1 block w-full min-w-0 min-h-[44px] bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-base sm:text-sm text-white";
+export const fieldCls = "block min-w-0 text-xs font-semibold text-brand-textMuted";
+export const inputCls = "mt-1 block w-full min-w-0 min-h-[44px] bg-brand-bg border border-brand-border rounded-lg px-3 py-2 text-base sm:text-sm text-white";
 // iPhone (Safari) le da al input de fecha un ancho propio y se sale de la pantalla:
 // sin apariencia nativa, ancho 100% y min-width 0 queda igual de ancho que los demás campos.
-const dateInputCls = inputCls + " max-w-full box-border appearance-none [-webkit-appearance:none] text-left [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:min-h-[1.5em]";
+export const dateInputCls = inputCls + " max-w-full box-border appearance-none [-webkit-appearance:none] text-left [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:min-h-[1.5em]";
 const btn = "min-h-[44px] rounded-lg border border-brand-border px-3 whitespace-nowrap";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 // "YYYY-MM-DDTHH:mm" en hora local (lo que usa <input type="datetime-local">).
-const toLocalInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const toLocalInput = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 // Lo contrario, armando la fecha a mano (Safari viejo leía el texto como UTC).
-function fromLocalInput(v: string): Date | null {
+export function fromLocalInput(v: string): Date | null {
   const m = v.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   if (!m) return null;
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);

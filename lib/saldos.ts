@@ -6,6 +6,9 @@
 //   Binance estimado = último saldo Binance + $ recibidos de esos cambios desde entonces
 //                      − costo de los paquetes de pedidos confirmados desde entonces
 //                      − comisiones de Binance desde entonces
+//                      − dólares pasados a Zinli (y comisión de retiro) desde entonces
+//   Zinli estimado   = último saldo Zinli + dólares recibidos de Binance desde entonces
+//                      − pagos con Zinli desde entonces
 //
 // "Desde entonces":
 // - pedidos: creados después de la actualización (el cliente paga al crear el pedido);
@@ -41,6 +44,30 @@ export interface CambioBs {
   creado: string; // ISO
 }
 
+// Pase de Binance a Zinli.
+export interface PaseZinli {
+  id: string;
+  fecha: string; // YYYY-MM-DD (día local)
+  fechaHora: string; // ISO
+  usdEnviados: number; // USDT o dólares que salieron de Binance
+  usdRecibidos: number; // dólares netos que llegaron a Zinli
+  comisionBinance: number; // comisión de retiro cobrada aparte (0 si ya va dentro de lo enviado)
+  costoUsd: number; // enviados − recibidos + comisión
+  referencia: string | null;
+  nota: string | null;
+  creado: string; // ISO
+}
+
+// Pago hecho con Zinli (Vercel, Supabase, proveedor…). No resta de la ganancia.
+export interface PagoZinli {
+  id: string;
+  fecha: string;
+  fechaHora: string;
+  montoUsd: number;
+  nota: string;
+  creado: string;
+}
+
 // Tasa obtenida: Bs por cada $ recibido.
 export const tasaCambio = (c: Pick<CambioBs, "bsEnviados" | "usdRecibidos">) => (c.usdRecibidos > 0 ? c.bsEnviados / c.usdRecibidos : 0);
 
@@ -58,6 +85,42 @@ export function calcCambio(bsEnviados: number, comisionBs: number, usdRecibidos:
   const comisionUsd = tasaPanel > 0 ? cents(comisionBs / tasaPanel) : 0;
   const costoCambioUsd = cents(valorPanelUsd - usdRecibidos);
   return { tasaConseguida, valorPanelUsd, comisionUsd, costoCambioUsd, restaDeGanancia: cents(costoCambioUsd + comisionUsd) };
+}
+
+// Cuentas de un pase a Zinli (las mismas en el formulario y en el servidor):
+//   sale de Binance       = enviados + comisión de retiro (si se anotó aparte)
+//   costo de pasar a Zinli = enviados − recibidos + comisión
+export function calcPase(usdEnviados: number, usdRecibidos: number, comisionBinance: number) {
+  return { saleDeBinance: cents(usdEnviados + comisionBinance), costoUsd: cents(usdEnviados - usdRecibidos + comisionBinance) };
+}
+
+// Resumen de los pases de un período (días locales [desde, hasta)).
+export function resumenPases(pases: PaseZinli[], desde: string, hasta: string) {
+  let enviados = 0;
+  let comision = 0;
+  let recibidos = 0;
+  let costo = 0;
+  let n = 0;
+  for (const x of pases) {
+    if (x.fecha < desde || x.fecha >= hasta) continue;
+    n++;
+    enviados += x.usdEnviados;
+    comision += x.comisionBinance;
+    recibidos += x.usdRecibidos;
+    costo += x.costoUsd;
+  }
+  return { n, enviados, comision, recibidos, costo };
+}
+
+export function resumenPagosZinli(pagos: PagoZinli[], desde: string, hasta: string) {
+  let total = 0;
+  let n = 0;
+  for (const x of pagos) {
+    if (x.fecha < desde || x.fecha >= hasta) continue;
+    n++;
+    total += x.montoUsd;
+  }
+  return { n, total };
 }
 
 // Lo que un cambio resta de la ganancia neta: costo del cambio + comisión del banco en $.
@@ -133,9 +196,17 @@ export interface EstimadoBinance {
   pedidos: number;
   pedidosSinCosto: number; // pedidos con algún paquete sin costo cargado (no se pudo restar)
   comisiones: number;
+  aZinli: number; // dólares pasados a Zinli + comisión de retiro
+  pases: number;
 }
 
-export function estimarBinance(saldo: Saldo, orders: StoredOrder[], cambios: CambioBs[], registros: GastoRegistro[]): EstimadoBinance {
+export function estimarBinance(
+  saldo: Saldo,
+  orders: StoredOrder[],
+  cambios: CambioBs[],
+  registros: GastoRegistro[],
+  pases: PaseZinli[] = []
+): EstimadoBinance {
   const since = new Date(saldo.creado);
   let recibidos = 0;
   let nC = 0;
@@ -158,15 +229,51 @@ export function estimarBinance(saldo: Saldo, orders: StoredOrder[], cambios: Cam
   for (const r of registros) {
     if (r.tipo === "binance_comision" && afterUpdate(r.fecha, r.creado, since)) comisiones += r.montoUsd;
   }
+  let aZinli = 0;
+  let nP = 0;
+  for (const x of pases) {
+    if (!afterUpdate(x.fecha, x.creado, since, x.fechaHora)) continue;
+    aZinli += x.usdEnviados + x.comisionBinance;
+    nP++;
+  }
   return {
-    estimado: saldo.monto + recibidos - costoPaquetes - comisiones,
+    estimado: saldo.monto + recibidos - costoPaquetes - comisiones - aZinli,
     recibidos,
     cambios: nC,
     costoPaquetes,
     pedidos,
     pedidosSinCosto,
     comisiones,
+    aZinli,
+    pases: nP,
   };
+}
+
+export interface EstimadoZinli {
+  estimado: number;
+  recibidos: number;
+  pases: number;
+  pagado: number;
+  pagos: number;
+}
+
+export function estimarZinli(saldo: Saldo, pases: PaseZinli[], pagos: PagoZinli[]): EstimadoZinli {
+  const since = new Date(saldo.creado);
+  let recibidos = 0;
+  let nP = 0;
+  for (const x of pases) {
+    if (!afterUpdate(x.fecha, x.creado, since, x.fechaHora)) continue;
+    recibidos += x.usdRecibidos;
+    nP++;
+  }
+  let pagado = 0;
+  let nG = 0;
+  for (const x of pagos) {
+    if (!afterUpdate(x.fecha, x.creado, since, x.fechaHora)) continue;
+    pagado += x.montoUsd;
+    nG++;
+  }
+  return { estimado: saldo.monto + recibidos - pagado, recibidos, pases: nP, pagado, pagos: nG };
 }
 
 // Montos en Bs escritos a mano: "12.345,67", "12345,67", "12345.67" o "12.345".
