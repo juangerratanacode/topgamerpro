@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useOrders, type OrderStatus } from "@/lib/ordersStore";
 import clsx from "clsx";
 import type { StoredOrder } from "@/lib/ordersStore";
-import { orderProfit, costPct, PCT_LABEL } from "@/lib/profit";
+import { orderProfit, salesPct, PCT_LABEL, SALES_PCT_LABEL } from "@/lib/profit";
 import { adminFetch } from "@/lib/adminFetch";
 import { WEEKDAY_NAMES, dayKey, recentDays } from "@/lib/netProfit";
 import { formatBs, orderBs } from "@/lib/bolivares";
@@ -91,9 +91,8 @@ function ProfitEditor({ order, onSaved }: { order: StoredOrder; onSaved: () => P
           <>
             Ganancia:{" "}
             <span className={p.gain >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
-              ${p.gain.toFixed(2)} · {p.pct.toFixed(1)}%
-            </span>{" "}
-            sobre el costo
+              ${p.gain.toFixed(2)} · {p.pct.toFixed(1)}{PCT_LABEL}
+            </span>
             {p.partial ? " (parcial)" : ""}
           </>
         ) : (
@@ -193,8 +192,9 @@ export default function PedidosPage() {
   const confirmedInFilter = filtered.filter((o) => o.status === "confirmado");
   const totalConfirmed = confirmedInFilter.reduce((acc, o) => acc + o.totalUsd, 0);
 
-  // Ganancia de los confirmados que se ven. El % es ganancia total ÷ costo
-  // total (% sobre el costo), contando solo las líneas que tienen costo.
+  // Ganancia de los confirmados que se ven (solo líneas con costo cargado).
+  // El % de la tarjeta es ganancia total ÷ ventas confirmadas del filtro
+  // (% de las ventas): el mismo conjunto de la tarjeta "Ventas confirmadas".
   const profitSummary = confirmedInFilter.reduce(
     (acc, o) => {
       const p = orderProfit(o);
@@ -205,7 +205,7 @@ export default function PedidosPage() {
     },
     { gain: 0, cost: 0, revenue: 0 }
   );
-  const profitPct = costPct(profitSummary.gain, profitSummary.cost);
+  const profitPct = salesPct(profitSummary.gain, totalConfirmed);
   const uncostedSales = totalConfirmed - profitSummary.revenue;
 
   // Ingreso en bolívares de los confirmados filtrados. Solo Pago Móvil cobra en
@@ -318,8 +318,8 @@ export default function PedidosPage() {
           <div className="bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
             <span className="text-brand-textMuted">Ganancia: </span>
             <span className="font-bold text-brand-green">${profitSummary.gain.toFixed(2)}</span>
-            {profitSummary.cost > 0 && (
-              <span className="text-brand-textMuted"> · {profitPct.toFixed(1)}{PCT_LABEL}</span>
+            {totalConfirmed > 0 && (
+              <span className="text-brand-textMuted" data-testid="profit-pct"> · {profitPct.toFixed(1)}{SALES_PCT_LABEL}</span>
             )}
             <button
               type="button"
@@ -337,7 +337,7 @@ export default function PedidosPage() {
             className="basis-full rounded-lg border border-brand-border bg-brand-surfaceLight px-3 py-2 text-xs text-brand-textMuted break-words"
             data-testid="pct-info"
           >
-            Ganancia total ÷ costo total de los pedidos filtrados. Es un promedio ponderado por costo.
+            Ganancia total ÷ ventas confirmadas de los pedidos filtrados (lo que te queda de cada dólar que entra).
             {uncostedSales > 0.005 &&
               ` Las ventas sin costo cargado ($${uncostedSales.toFixed(2)}) no entran en la cuenta.`}
           </p>
@@ -349,7 +349,7 @@ export default function PedidosPage() {
         {statusFilter === "all" && confirmedInFilter.length !== filtered.length
           ? ` (${confirmedInFilter.length} confirmados)`
           : ""}
-        . El % es {PCT_LABEL} (ganancia ÷ costo)
+        . El % de la Ganancia es {SALES_PCT_LABEL} (ganancia ÷ ventas confirmadas); el de cada pedido, {PCT_LABEL} (ganancia ÷ costo)
         {uncostedSales > 0.005 ? `; $${uncostedSales.toFixed(2)} vendidos sin costo cargado no entran en la ganancia` : ""}.
       </p>
 

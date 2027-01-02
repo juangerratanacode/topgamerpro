@@ -10,7 +10,7 @@
 // en Pedidos). Semana = lunes a domingo.
 
 import type { StoredOrder } from "./ordersStore";
-import { costPct, lineRevenues } from "./profit";
+import { lineRevenues, salesPct } from "./profit";
 
 export type GastoTipo = "binance_deposito" | "binance_comision" | "otro_gasto";
 
@@ -41,6 +41,7 @@ export interface GastoRegistro {
   moneda?: "USD" | "VES" | null;
   montoOriginal?: number | null;
   tasa?: number | null;
+  creado?: string | null; // cuándo se anotó (para los saldos estimados)
 }
 
 export interface Period {
@@ -154,7 +155,7 @@ export interface NetSummary {
   comisiones: number;
   otrosGastos: number;
   gananciaNeta: number;
-  pct: number; // ganancia neta ÷ costo de los paquetes (% sobre el costo)
+  pct: number; // ganancia neta ÷ ventas (% de las ventas)
   binanceMetido: number;
   pedidos: number;
   paquetesSinCosto: number;
@@ -202,7 +203,7 @@ export function netSummary(orders: StoredOrder[], registros: GastoRegistro[], p:
     comisiones,
     otrosGastos,
     gananciaNeta,
-    pct: costPct(gananciaNeta, costoPaquetes),
+    pct: salesPct(gananciaNeta, ventas),
     binanceMetido,
     pedidos,
     paquetesSinCosto,

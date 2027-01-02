@@ -17,10 +17,13 @@ export async function adminDb(req: NextRequest) {
 
 // Error de Supabase → respuesta. Si la tabla no existe todavía, avisa que
 // falta correr scripts/gastos.sql.
-export function dbError(err: { code?: string; message: string }) {
+export function dbError(
+  err: { code?: string; message: string },
+  missingMsg = "Faltan las tablas de gastos: corre scripts/gastos.sql en Supabase."
+) {
   if (err.code === "42P01" || err.code === "PGRST205" || /could not find the table|does not exist/i.test(err.message)) {
     return NextResponse.json(
-      { error: "Faltan las tablas de gastos: corre scripts/gastos.sql en Supabase.", missingTables: true },
+      { error: missingMsg, missingTables: true },
       { status: 503 }
     );
   }
@@ -50,3 +53,6 @@ export function cleanText(v: unknown, max: number): string | null {
   const t = v.trim().slice(0, max);
   return t.length ? t : null;
 }
+
+// Aviso cuando faltan las tablas de saldos (scripts/saldos.sql).
+export const SALDOS_SQL_MSG = "Faltan las tablas de saldos: corre scripts/saldos.sql en Supabase.";

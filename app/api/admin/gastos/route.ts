@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
         moneda: r.moneda === "VES" ? "VES" : "USD",
         montoOriginal: r.monto_original != null ? Number(r.monto_original) : null,
         tasa: r.tasa != null ? Number(r.tasa) : null,
+        creado: r.creado ?? null,
       })),
     },
     { headers: { "Cache-Control": "private, no-store" } }

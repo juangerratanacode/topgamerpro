@@ -8,8 +8,10 @@ import { useOrders } from "@/lib/ordersStore";
 import { useStorefrontProducts } from "@/lib/adminStore";
 import AnimatedCounter from "@/components/AnimatedCounter";
 import { getItemPriceForMethod } from "@/lib/pricing";
-import { PCT_LABEL, costPct } from "@/lib/profit";
+import { PCT_LABEL, SALES_PCT_LABEL, costPct, salesPct } from "@/lib/profit";
 import { useGastos } from "@/lib/gastosStore";
+import { useSaldos } from "@/lib/saldosStore";
+import SaldosCard from "@/components/SaldosCard";
 import { monthPeriod, netSummary, weekPeriod } from "@/lib/netProfit";
 
 const container = {
@@ -26,12 +28,20 @@ function isoDay(iso: string) {
   return iso.slice(0, 10);
 }
 
+// Mes según la hora del dispositivo (igual que Pedidos y Gastos), no UTC:
+// un pedido de las 9 pm del 31 en Venezuela es de ese mes, no del siguiente.
+function localMonthKey(iso: string) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
 export default function AdminDashboard() {
   const { orders, hydrated } = useOrders();
   const { products } = useStorefrontProducts();
   const [totalReviews, setTotalReviews] = useState(0);
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const gastos = useGastos();
+  const saldos = useSaldos();
 
   useEffect(() => {
     fetch("/api/reviews", { cache: "no-store" })
@@ -98,14 +108,22 @@ export default function AdminDashboard() {
   const profit = useMemo(() => {
     let revenue = 0;
     let cost = 0;
+    let ventas = 0; // todas las ventas confirmadas (base del "% de las ventas")
     let unitsNoCost = 0;
     const noCost = new Map<string, number>();
     const byPackage = new Map<string, { name: string; units: number; revenue: number; cost: number }>();
-    const byMonth = new Map<string, { revenue: number; cost: number }>();
+    const byMonth = new Map<string, { revenue: number; cost: number; ventas: number }>();
     type OrderProfit = { id: string; createdAt: string; name: string; items: string; revenue: number; cost: number; partial: boolean };
     const ordersByMonth = new Map<string, OrderProfit[]>();
     for (const o of orders) {
       if (o.status !== "confirmado") continue;
+      ventas += o.totalUsd;
+      {
+        const vKey = localMonthKey(o.createdAt);
+        const vm = byMonth.get(vKey) ?? { revenue: 0, cost: 0, ventas: 0 };
+        vm.ventas += o.totalUsd;
+        byMonth.set(vKey, vm);
+      }
       const sumItems = o.items.reduce((a, it) => a + getItemPriceForMethod(it, o.payment.method) * it.quantity, 0);
       const ratio = sumItems > 0 ? o.totalUsd / sumItems : 1;
       let oRev = 0;
@@ -131,14 +149,14 @@ export default function AdminDashboard() {
         pk.revenue += rev;
         pk.cost += c;
         byPackage.set(key, pk);
-        const mKey = isoDay(o.createdAt).slice(0, 7);
-        const mo = byMonth.get(mKey) ?? { revenue: 0, cost: 0 };
+        const mKey = localMonthKey(o.createdAt);
+        const mo = byMonth.get(mKey) ?? { revenue: 0, cost: 0, ventas: 0 };
         mo.revenue += rev;
         mo.cost += c;
         byMonth.set(mKey, mo);
       }
       if (oCost > 0) {
-        const mKey2 = isoDay(o.createdAt).slice(0, 7);
+        const mKey2 = localMonthKey(o.createdAt);
         const list = ordersByMonth.get(mKey2) ?? [];
         list.push({
           id: o.id,
@@ -158,8 +176,9 @@ export default function AdminDashboard() {
       gain,
       revenue,
       cost,
-      // Un solo porcentaje en todo el panel: ganancia ÷ costo.
-      pct: costPct(gain, cost),
+      ventas,
+      // Total general: ganancia ÷ todas las ventas confirmadas (% de las ventas).
+      pct: salesPct(gain, ventas),
       unitsNoCost,
       noCostList: Array.from(noCost.entries()).sort((a, b) => b[1] - a[1]),
       packages: Array.from(byPackage.values())
@@ -172,7 +191,9 @@ export default function AdminDashboard() {
         .map(([m, v]) => ({
           month: m,
           gain: v.revenue - v.cost,
-          pct: costPct(v.revenue - v.cost, v.cost),
+          ventas: v.ventas,
+          // Total del mes: % de las ventas del mes.
+          pct: salesPct(v.revenue - v.cost, v.ventas),
           orders: (ordersByMonth.get(m) ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
         })),
     };
@@ -199,6 +220,8 @@ export default function AdminDashboard() {
           {totalReviews.toLocaleString()} reseñas reales de tus clientes.
         </p>
       </motion.div>
+
+      <SaldosCard saldos={saldos} orders={orders} registros={gastos.registros} className="mb-8" />
 
       <motion.div
         variants={container}
@@ -247,7 +270,7 @@ export default function AdminDashboard() {
               {s.gananciaNeta < 0 ? "−" : ""}${Math.abs(s.gananciaNeta).toFixed(2)}
             </p>
             <p className="text-[11px] text-brand-textMuted break-words">
-              {s.costoPaquetes > 0 ? `${s.pct.toFixed(1)}${PCT_LABEL} · ` : ""}
+              {s.ventas > 0 ? `${s.pct.toFixed(1)}${SALES_PCT_LABEL} · ` : ""}
               ventas ${s.ventas.toFixed(2)} − paquetes ${s.costoPaquetes.toFixed(2)} − comisiones y gastos $
               {(s.comisiones + s.otrosGastos).toFixed(2)}
             </p>
@@ -283,16 +306,23 @@ export default function AdminDashboard() {
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
               <div className="min-w-0 bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
-                <p className="text-xs text-brand-textMuted mb-1">Ganancia neta</p>
+                <p className="text-xs text-brand-textMuted mb-1">Ganancia total</p>
                 <p className="text-2xl font-black text-brand-green break-words">${profit.gain.toFixed(2)}</p>
                 <p className="text-[10px] text-brand-textMuted break-words">
-                  vendiste ${profit.revenue.toFixed(2)} con un costo de ${profit.cost.toFixed(2)}
+                  ventas confirmadas ${profit.ventas.toFixed(2)} · costo de los paquetes ${profit.cost.toFixed(2)}
+                  {profit.ventas - profit.revenue > 0.005 &&
+                    ` · $${(profit.ventas - profit.revenue).toFixed(2)} vendidos sin costo cargado no suman ganancia`}
                 </p>
               </div>
               <div className="min-w-0 bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
-                <p className="text-xs text-brand-textMuted mb-1">{PCT_LABEL}</p>
-                <p className="text-2xl font-black">{profit.pct.toFixed(1)}%</p>
-                <p className="text-[10px] text-brand-textMuted break-words">por cada $1 de costo ganas ${(profit.pct / 100).toFixed(2)}</p>
+                <p className="text-xs text-brand-textMuted mb-1">Porcentaje de ganancia</p>
+                <p className="text-2xl font-black" data-testid="total-pct">
+                  {profit.pct.toFixed(1)}
+                  <span className="text-sm font-semibold text-brand-textMuted">{SALES_PCT_LABEL}</span>
+                </p>
+                <p className="text-[10px] text-brand-textMuted break-words">
+                  ganancia total ÷ ventas confirmadas: de cada $1 que entra te quedan ${(profit.pct / 100).toFixed(2)}
+                </p>
               </div>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -307,7 +337,7 @@ export default function AdminDashboard() {
                       </div>
                       <div className="text-right shrink-0">
                         <div className="font-semibold text-brand-green">${p.gain.toFixed(2)}</div>
-                        <div className="text-brand-textMuted">{p.pct.toFixed(1)}%</div>
+                        <div className="text-brand-textMuted">{p.pct.toFixed(1)}{PCT_LABEL}</div>
                       </div>
                     </div>
                   ))}
@@ -315,7 +345,7 @@ export default function AdminDashboard() {
               </div>
               <div className="min-w-0">
                 <h3 className="text-xs font-bold mb-2">Ganancia mes a mes</h3>
-                <p className="text-[10px] text-brand-textMuted mb-2">Ganancia en $ · {PCT_LABEL}</p>
+                <p className="text-[10px] text-brand-textMuted mb-2">Ganancia del mes en $ · {SALES_PCT_LABEL} del mes</p>
                 <div className="space-y-1.5">
                   {profit.months.map((m) => (
                     <div key={m.month}>
@@ -328,9 +358,9 @@ export default function AdminDashboard() {
                           {openMonth === m.month ? "▾" : "▸"} {m.month}{" "}
                           <span className="text-brand-textMuted font-normal">({m.orders.length} pedidos)</span>
                         </span>
-                        <span className="ml-auto whitespace-nowrap">
-                          <span className="font-semibold text-brand-green">${m.gain.toFixed(2)}</span>
-                          <span className="text-brand-textMuted"> · {m.pct.toFixed(1)}%</span>
+                        <span className="ml-auto text-right">
+                          <span className="font-semibold text-brand-green whitespace-nowrap">${m.gain.toFixed(2)}</span>
+                          <span className="text-brand-textMuted whitespace-nowrap"> · {m.pct.toFixed(1)}{SALES_PCT_LABEL}</span>
                         </span>
                       </button>
                       {openMonth === m.month && (
@@ -359,7 +389,7 @@ export default function AdminDashboard() {
                                   <div className={g >= 0 ? "font-semibold text-brand-green" : "font-semibold text-red-400"}>
                                     ${g.toFixed(2)}
                                   </div>
-                                  <div className="text-brand-textMuted">{pct.toFixed(1)}%</div>
+                                  <div className="text-brand-textMuted">{pct.toFixed(1)}{PCT_LABEL}</div>
                                 </div>
                               </div>
                             );

@@ -4,7 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { useOrders } from "@/lib/ordersStore";
 import { useGastos, gastosWrite } from "@/lib/gastosStore";
-import { PCT_LABEL } from "@/lib/profit";
+import { useSaldos } from "@/lib/saldosStore";
+import SaldosCard from "@/components/SaldosCard";
+import CambiosBsBinance from "@/components/CambiosBsBinance";
+import { SALES_PCT_LABEL } from "@/lib/profit";
 import { useCurrency } from "@/lib/currencyStore";
 import {
   GASTO_TIPO_LABEL,
@@ -38,6 +41,7 @@ function parseAmount(s: string): number | null {
 export default function GastosPage() {
   const { orders, hydrated } = useOrders();
   const g = useGastos();
+  const saldos = useSaldos();
   const [kind, setKind] = useState<"day" | "week" | "month">("week");
   const [offset, setOffset] = useState(0); // 0 = período actual, -1 = anterior…
   const days = recentDays(7);
@@ -205,6 +209,13 @@ export default function GastosPage() {
       </div>
 
       {kind !== "day" && registrosSection}
+      <SaldosCard saldos={saldos} orders={orders} registros={g.registros} className="mb-6" />
+      <CambiosBsBinance
+        cambios={saldos.cambios}
+        disabled={!saldos.loaded || saldos.missingTables}
+        missingTables={saldos.missingTables}
+        onChanged={saldos.refresh}
+      />
       <GastosFijos fijos={g.fijos} disabled={!!g.missingTables} onChanged={g.refresh} />
     </div>
   );
@@ -244,8 +255,10 @@ function Breakdown({ s }: { s: NetSummary }) {
         <Row label="Otros gastos" value={s.otrosGastos} negative muted />
         <Row label="Ganancia neta" value={s.gananciaNeta} strong />
         <div className="flex items-start justify-between gap-3 pt-1 text-brand-textMuted">
-          <span className="min-w-0 break-words">{PCT_LABEL} (ganancia neta ÷ costo de los paquetes)</span>
-          <span className="shrink-0 font-semibold text-white tabular-nums">{s.costoPaquetes > 0 ? `${s.pct.toFixed(1)}%` : "—"}</span>
+          <span className="min-w-0 break-words">Porcentaje (ganancia neta ÷ ventas)</span>
+          <span className="shrink-0 font-semibold text-white tabular-nums" data-testid="net-pct">
+            {s.ventas > 0 ? `${s.pct.toFixed(1)}${SALES_PCT_LABEL}` : "—"}
+          </span>
         </div>
       </div>
     </div>
@@ -380,7 +393,7 @@ function HistoryList({ title, rows, selected, onPick }: { title: string; rows: N
   return (
     <div className={cardCls}>
       <h2 className="font-bold text-sm mb-1">{title}</h2>
-      <p className="text-[10px] text-brand-textMuted mb-2">Ganancia neta · {PCT_LABEL}</p>
+      <p className="text-[10px] text-brand-textMuted mb-2">Ganancia neta · {SALES_PCT_LABEL}</p>
       <div className="space-y-1">
         {rows.map((r, i) => {
           const active = selected && selected.start.getTime() === r.period.start.getTime();
@@ -398,9 +411,9 @@ function HistoryList({ title, rows, selected, onPick }: { title: string; rows: N
                 {r.period.label}
                 {r.paquetesSinCosto > 0 && <span className="ml-1 text-brand-gold" title="Hay paquetes sin costo">⚠</span>}
               </span>
-              <span className="ml-auto whitespace-nowrap">
-                <span className={clsx("font-semibold", r.gananciaNeta >= 0 ? "text-brand-green" : "text-red-400")}>{usd(r.gananciaNeta)}</span>
-                <span className="text-brand-textMuted"> · {r.costoPaquetes > 0 ? `${r.pct.toFixed(1)}%` : "—"}</span>
+              <span className="ml-auto text-right">
+                <span className={clsx("font-semibold whitespace-nowrap", r.gananciaNeta >= 0 ? "text-brand-green" : "text-red-400")}>{usd(r.gananciaNeta)}</span>
+                <span className="text-brand-textMuted whitespace-nowrap"> · {r.ventas > 0 ? `${r.pct.toFixed(1)}${SALES_PCT_LABEL}` : "—"}</span>
               </span>
             </button>
           );
