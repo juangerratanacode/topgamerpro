@@ -6,7 +6,8 @@ import { useOrders } from "@/lib/ordersStore";
 import { useGastos, gastosWrite } from "@/lib/gastosStore";
 import { useSaldos } from "@/lib/saldosStore";
 import SaldosCard from "@/components/SaldosCard";
-import CambiosBsBinance from "@/components/CambiosBsBinance";
+import { CambiosResumen } from "@/components/CambiosBsBinance";
+import InfoTip from "@/components/InfoTip";
 import ZinliPases from "@/components/ZinliPases";
 import { SALES_PCT_LABEL } from "@/lib/profit";
 import { useCurrency } from "@/lib/currencyStore";
@@ -97,17 +98,14 @@ export default function GastosPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-      <h1 className="text-2xl font-extrabold mb-2">Gastos y ganancia neta</h1>
-      <p className="text-sm text-brand-textMuted mb-6">
-        Ganancia neta = ganancia de los pedidos confirmados − comisiones de Binance − otros gastos − costo del cambio
-        Bs → USD − costo de pasar a Zinli. Los gastos fijos y los pagos con Zinli no se restan.
-      </p>
+      <h1 className="text-2xl font-extrabold mb-6">
+        Gastos y ganancia neta
+        <InfoTip text="Neta = ganancia de los pedidos − comisiones − otros gastos − costos de cambio y de Zinli; los gastos fijos y los pagos con Zinli no restan." />
+      </h1>
 
       {g.error && (
         <div className="mb-6 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300 break-words">
-          {g.missingTables
-            ? "Todavía no existen las tablas de gastos. Corre el archivo scripts/gastos.sql en Supabase (SQL Editor) y recarga esta página."
-            : g.error}
+          {g.missingTables ? "Falta correr scripts/gastos.sql en Supabase." : g.error}
         </div>
       )}
 
@@ -212,13 +210,7 @@ export default function GastosPage() {
 
       {kind !== "day" && registrosSection}
       <SaldosCard saldos={saldos} orders={orders} registros={g.registros} className="mb-6" />
-      <CambiosBsBinance
-        cambios={saldos.cambios}
-        period={period}
-        disabled={!saldos.loaded || saldos.missingTables}
-        missingTables={saldos.missingTables}
-        onChanged={saldos.refresh}
-      />
+      <CambiosResumen cambios={saldos.cambios} period={period} missingTables={saldos.missingTables} />
       <ZinliPases
         pases={saldos.zinliPases}
         pagos={saldos.zinliPagos}
@@ -292,11 +284,10 @@ function BinanceCard({ s }: { s: NetSummary }) {
   const diff = s.binanceMetido - s.costoPaquetes;
   return (
     <div className={cardCls} data-testid="binance">
-      <h2 className="font-bold text-sm mb-1">Control de Binance</h2>
-      <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Compara lo que metiste en Binance con lo que costaron los paquetes que vendiste en este período. Esto no cambia la
-        ganancia, es solo para revisar tu saldo.
-      </p>
+      <h2 className="font-bold text-sm mb-3">
+        Control de Binance
+        <InfoTip text="Lo que metiste en Binance contra el costo de lo vendido; no cambia la ganancia." />
+      </h2>
       <div className="text-sm">
         <Row label="Dinero metido en Binance" value={s.binanceMetido} />
         <Row label="Costo de los paquetes vendidos" value={s.costoPaquetes} muted />
@@ -305,13 +296,6 @@ function BinanceCard({ s }: { s: NetSummary }) {
           <span className={clsx("shrink-0 font-black tabular-nums", diff >= 0 ? "text-brand-green" : "text-red-400")}>{usd(diff)}</span>
         </div>
       </div>
-      <p className="mt-2 text-[11px] text-brand-textMuted break-words">
-        {Math.abs(diff) < 0.005
-          ? "Metiste justo lo que costaron los paquetes."
-          : diff > 0
-            ? `Metiste ${usd(diff)} más de lo que costaron los paquetes: ese dinero debería seguir como saldo en Binance.`
-            : `Los paquetes costaron ${usd(-diff)} más de lo que metiste: salió de saldo que ya tenías o te falta cargar.`}
-      </p>
     </div>
   );
 }
@@ -340,10 +324,10 @@ function WeekDaysTable({ days, total }: { days: NetSummary[]; total: NetSummary 
   const rows = [...days, total];
   return (
     <section className={clsx(cardCls, "mb-6")} data-testid="week-days">
-      <h2 className="font-bold text-sm mb-1">Día por día</h2>
-      <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Ganancia neta del día = ganancia bruta − comisiones − otros gastos − costo del cambio − costo Zinli. La fila &quot;Semana&quot; es la suma de los 7 días.
-      </p>
+      <h2 className="font-bold text-sm mb-3">
+        Día por día
+        <InfoTip text="La fila Semana es la suma de los 7 días." />
+      </h2>
       {/* escritorio */}
       <div className="hidden md:block">
         <table className="w-full text-xs tabular-nums">
@@ -608,9 +592,7 @@ function RegistroForm({
             }}
             className={touchInputCls}
           />
-          <span className="mt-1 block font-normal text-[11px]">
-            {todayRate ? `Tasa de Pago Móvil de hoy: ${fmtTasa(Number(todayRate))}. Puedes cambiarla.` : "Escribe la tasa que usaste."}
-          </span>
+          {todayRate && <span className="mt-1 block font-normal text-[11px]">Pago Móvil hoy: {fmtTasa(Number(todayRate))}</span>}
         </label>
       )}
       {bs && (
@@ -618,10 +600,9 @@ function RegistroForm({
           {preview !== null ? (
             <>
               ≈ <span className="font-bold text-white">{usd(preview)}</span>
-              <span className="text-brand-textMuted"> · se guarda en dólares</span>
             </>
           ) : (
-            <span className="text-brand-textMuted">Escribe el monto y la tasa para ver cuánto es en dólares.</span>
+            <span className="text-brand-textMuted">≈ $—</span>
           )}
         </p>
       )}
@@ -644,9 +625,7 @@ function RegistroForm({
         )}
       </div>
       {d.tipo === "binance_deposito" && (
-        <p className="text-[11px] text-brand-textMuted break-words">
-          &quot;Dinero metido&quot; no es un gasto: no resta de la ganancia, solo sirve para el control de Binance.
-        </p>
+        <p className="text-[11px] text-brand-textMuted break-words">No resta de la ganancia.</p>
       )}
       {error && <p className="text-xs text-red-400 break-words">{error}</p>}
     </form>
@@ -687,10 +666,7 @@ function Registros({
 
   return (
     <section className={clsx(cardCls, "mb-6")} data-testid="registros">
-      <h2 className="font-bold text-sm mb-1">{period.kind === "day" ? `Anotar gasto · ${period.label}` : "Registros manuales"}</h2>
-      <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Anota las comisiones de Binance, otros gastos y el dinero que metiste en Binance. Puedes anotar varios el mismo día.
-      </p>
+      <h2 className="font-bold text-sm mb-3">{period.kind === "day" ? `Anotar gasto · ${period.label}` : "Registros manuales"}</h2>
       <RegistroForm initial={emptyDraft(defaultDate)} submitLabel="Agregar" disabled={disabled} onSubmit={async (d) => {
         const err = await gastosWrite("registros", "POST", toBody(d));
         if (!err) await onChanged();
@@ -964,7 +940,7 @@ function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions:
             <FijoForm
               submitLabel="Guardar"
               initial={{ nombre, monto: refMonto.toFixed(2), fecha: today }}
-              hint="El monto nuevo aplica desde la fecha elegida. El historial guarda el anterior."
+              hint="Aplica desde esa fecha."
               onCancel={() => setMode(null)}
               onSubmit={(f) => addVersion(Number(f.monto), f.fecha, true)}
             />
@@ -974,7 +950,7 @@ function FijoItem({ serieId, versions, onChanged }: { serieId: string; versions:
               withAmount={mode === "resume"}
               submitLabel={mode === "pause" ? "Pausar" : "Reanudar"}
               initial={{ nombre, monto: refMonto.toFixed(2), fecha: today }}
-              hint={mode === "pause" ? "Queda marcado como pausado desde esa fecha." : "Vuelve a estar activo desde esa fecha."}
+              hint={mode === "pause" ? "Pausado desde esa fecha." : "Activo desde esa fecha."}
               onCancel={() => setMode(null)}
               onSubmit={(f) => addVersion(mode === "pause" ? refMonto : Number(f.monto), f.fecha, mode === "resume")}
             />

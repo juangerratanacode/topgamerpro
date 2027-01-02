@@ -5,6 +5,7 @@ import { useOrders, type OrderStatus } from "@/lib/ordersStore";
 import clsx from "clsx";
 import type { StoredOrder } from "@/lib/ordersStore";
 import { orderProfit, salesPct, PCT_LABEL, SALES_PCT_LABEL } from "@/lib/profit";
+import InfoTip from "@/components/InfoTip";
 import { adminFetch } from "@/lib/adminFetch";
 import { WEEKDAY_NAMES, dayKey, recentDays } from "@/lib/netProfit";
 import { formatBs, orderBs } from "@/lib/bolivares";
@@ -188,6 +189,8 @@ export default function PedidosPage() {
   // Fecha + día de la semana + estado, con la fecha local del dispositivo.
   // El contador, las ventas confirmadas y la ganancia salen de esta misma lista.
   const filtered = orders.filter((o) => matchesDate(o.createdAt, dateFilter) && matchesWeekday(o) && matchesStatus(o));
+  // "Ingreso en Bs" solo con un filtro de fecha (día, rango, mes o día de la semana).
+  const hasDateFilter = dateFilter !== "all" || weekday !== "all";
 
   const confirmedInFilter = filtered.filter((o) => o.status === "confirmado");
   const totalConfirmed = confirmedInFilter.reduce((acc, o) => acc + o.totalUsd, 0);
@@ -232,11 +235,10 @@ export default function PedidosPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-      <h1 className="text-2xl font-extrabold mb-2">Pedidos</h1>
-      <p className="text-sm text-brand-textMuted mb-6">
-        Cada pedido enviado por WhatsApp queda registrado aquí. Marca como confirmado cuando
-        verifiques el pago y hagas la recarga, o rechazado si el comprobante no es válido.
-      </p>
+      <h1 className="text-2xl font-extrabold mb-6">
+        Pedidos
+        <InfoTip text="Confirma cuando verifiques el pago y hagas la recarga; rechaza si el comprobante no sirve." />
+      </h1>
 
       <div className="flex flex-wrap gap-3 mb-3">
         <button
@@ -303,6 +305,7 @@ export default function PedidosPage() {
             <span className="text-brand-textMuted">Ventas confirmadas: </span>
             <span className="font-bold text-brand-green">${totalConfirmed.toFixed(2)}</span>
           </div>
+          {hasDateFilter && (
           <div className="min-w-0 bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm" data-testid="income-bs">
             <span className="text-brand-textMuted">Ingreso en Bs: </span>
             <span className="font-bold text-brand-green whitespace-nowrap">{formatBs(income.bs)}</span>
@@ -311,10 +314,11 @@ export default function PedidosPage() {
             </span>
             {income.approxN > 0 && (
               <span className="block text-[11px] text-brand-gold break-words">
-                {income.approxN} {income.approxN === 1 ? "pedido" : "pedidos"} sin tasa guardada: monto aproximado (≈ {formatBs(income.approxBs)}, no sumado)
+                {income.approxN} sin tasa guardada (≈ {formatBs(income.approxBs)}, no sumado)
               </span>
             )}
           </div>
+          )}
           <div className="bg-brand-surface border border-brand-border rounded-lg px-4 py-2 text-sm">
             <span className="text-brand-textMuted">Ganancia: </span>
             <span className="font-bold text-brand-green">${profitSummary.gain.toFixed(2)}</span>
@@ -337,20 +341,12 @@ export default function PedidosPage() {
             className="basis-full rounded-lg border border-brand-border bg-brand-surfaceLight px-3 py-2 text-xs text-brand-textMuted break-words"
             data-testid="pct-info"
           >
-            Ganancia total ÷ ventas confirmadas de los pedidos filtrados (lo que te queda de cada dólar que entra).
-            {uncostedSales > 0.005 &&
-              ` Las ventas sin costo cargado ($${uncostedSales.toFixed(2)}) no entran en la cuenta.`}
+            Ganancia ÷ ventas confirmadas del filtro{uncostedSales > 0.005 ? ` (sin contar $${uncostedSales.toFixed(2)} sin costo)` : ""}; cada pedido muestra {PCT_LABEL}.
           </p>
         )}
       </div>
       <p className="text-xs text-brand-textMuted mb-6" data-testid="filter-count">
-        <span className="font-semibold text-white">{filtered.length}</span>{" "}
-        {filtered.length === 1 ? "pedido coincide" : "pedidos coinciden"} con el filtro
-        {statusFilter === "all" && confirmedInFilter.length !== filtered.length
-          ? ` (${confirmedInFilter.length} confirmados)`
-          : ""}
-        . El % de la Ganancia es {SALES_PCT_LABEL} (ganancia ÷ ventas confirmadas); el de cada pedido, {PCT_LABEL} (ganancia ÷ costo)
-        {uncostedSales > 0.005 ? `; $${uncostedSales.toFixed(2)} vendidos sin costo cargado no entran en la ganancia` : ""}.
+        <span className="font-semibold text-white">{filtered.length}</span> {filtered.length === 1 ? "pedido" : "pedidos"}
       </p>
 
       {filtered.length === 0 && (

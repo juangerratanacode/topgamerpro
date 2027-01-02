@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { AreaChart, Area, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { useOrders } from "@/lib/ordersStore";
-import { useStorefrontProducts } from "@/lib/adminStore";
 import AnimatedCounter from "@/components/AnimatedCounter";
 import { getItemPriceForMethod } from "@/lib/pricing";
 import { PCT_LABEL, SALES_PCT_LABEL, costPct, salesPct } from "@/lib/profit";
 import { useGastos } from "@/lib/gastosStore";
 import { useSaldos } from "@/lib/saldosStore";
 import SaldosCard from "@/components/SaldosCard";
+import PasarBsBinance from "@/components/CambiosBsBinance";
+import InfoTip from "@/components/InfoTip";
 import { monthPeriod, netSummary, weekPeriod } from "@/lib/netProfit";
 
 const container = {
@@ -37,18 +38,9 @@ function localMonthKey(iso: string) {
 
 export default function AdminDashboard() {
   const { orders, hydrated } = useOrders();
-  const { products } = useStorefrontProducts();
-  const [totalReviews, setTotalReviews] = useState(0);
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const gastos = useGastos();
   const saldos = useSaldos();
-
-  useEffect(() => {
-    fetch("/api/reviews", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : { reviews: [] }))
-      .then((data) => setTotalReviews(Array.isArray(data.reviews) ? data.reviews.length : 0))
-      .catch(() => {});
-  }, []);
 
   const stats = useMemo(() => {
     const confirmed = orders.filter((o) => o.status === "confirmado");
@@ -214,14 +206,18 @@ export default function AdminDashboard() {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
       <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-        <h1 className="text-2xl font-extrabold mb-1">Resumen del negocio</h1>
-        <p className="text-sm text-brand-textMuted mb-8">
-          Vista general de {products.length} juegos activos, {stats.orderCount} pedidos y{" "}
-          {totalReviews.toLocaleString()} reseñas reales de tus clientes.
-        </p>
+        <h1 className="text-2xl font-extrabold mb-6">Resumen del negocio</h1>
       </motion.div>
 
-      <SaldosCard saldos={saldos} orders={orders} registros={gastos.registros} className="mb-8" />
+      <SaldosCard saldos={saldos} orders={orders} registros={gastos.registros} className="mb-3" />
+      <PasarBsBinance
+        cambios={saldos.cambios}
+        orders={orders}
+        disabled={!saldos.loaded || saldos.missingTables}
+        missingTables={saldos.missingTables}
+        onChanged={saldos.refresh}
+        className="mb-8"
+      />
 
       <motion.div
         variants={container}
@@ -270,17 +266,23 @@ export default function AdminDashboard() {
               {s.gananciaNeta < 0 ? "−" : ""}${Math.abs(s.gananciaNeta).toFixed(2)}
             </p>
             <p className="text-[11px] text-brand-textMuted break-words">
-              {s.ventas > 0 ? `${s.pct.toFixed(1)}${SALES_PCT_LABEL} · ` : ""}
-              ventas ${s.ventas.toFixed(2)} − paquetes ${s.costoPaquetes.toFixed(2)} − comisiones y gastos $
-              {(s.comisiones + s.otrosGastos).toFixed(2)}
-              {Math.abs(s.costoCambio) >= 0.005 &&
-                (s.costoCambio > 0
-                  ? ` − costo del cambio $${s.costoCambio.toFixed(2)}`
-                  : ` + ganancia por cambio $${(-s.costoCambio).toFixed(2)}`)}
-              {Math.abs(s.costoZinli) >= 0.005 && ` − costo Zinli $${s.costoZinli.toFixed(2)}`}
+              {s.ventas > 0 ? `${s.pct.toFixed(1)}${SALES_PCT_LABEL}` : "Sin ventas"}
+              <InfoTip
+                label="¿Cómo se calcula?"
+                text={
+                  `Ventas $${s.ventas.toFixed(2)} − paquetes $${s.costoPaquetes.toFixed(2)} − comisiones y gastos $${(s.comisiones + s.otrosGastos).toFixed(2)}` +
+                  (Math.abs(s.costoCambio) >= 0.005
+                    ? s.costoCambio > 0
+                      ? ` − costo del cambio $${s.costoCambio.toFixed(2)}`
+                      : ` + ganancia por cambio $${(-s.costoCambio).toFixed(2)}`
+                    : "") +
+                  (Math.abs(s.costoZinli) >= 0.005 ? ` − costo Zinli $${s.costoZinli.toFixed(2)}` : "") +
+                  "."
+                }
+              />
             </p>
             {gastos.missingTables && (
-              <p className="mt-1 text-[11px] text-brand-gold">Sin gastos todavía: falta correr scripts/gastos.sql.</p>
+              <p className="mt-1 text-[11px] text-brand-gold">Falta correr scripts/gastos.sql.</p>
             )}
             {s.paquetesSinCosto > 0 && (
               <p className="mt-1 text-[11px] text-brand-gold">Puede estar inflada: {s.paquetesSinCosto} paquetes sin costo.</p>
@@ -303,30 +305,29 @@ export default function AdminDashboard() {
           </Link>
         </div>
         {!profit.hasData ? (
-          <p className="text-xs text-brand-textMuted">
-            Carga el costo base de tus paquetes en el Catálogo (campo &quot;Costo base&quot;) y aquí vas a ver tu ganancia en
-            dólares y en %.
-          </p>
+          <p className="text-xs text-brand-textMuted">Carga los costos base en el Catálogo.</p>
         ) : (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
               <div className="min-w-0 bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
-                <p className="text-xs text-brand-textMuted mb-1">Ganancia total</p>
-                <p className="text-2xl font-black text-brand-green break-words">${profit.gain.toFixed(2)}</p>
-                <p className="text-[10px] text-brand-textMuted break-words">
-                  ventas confirmadas ${profit.ventas.toFixed(2)} · costo de los paquetes ${profit.cost.toFixed(2)}
-                  {profit.ventas - profit.revenue > 0.005 &&
-                    ` · $${(profit.ventas - profit.revenue).toFixed(2)} vendidos sin costo cargado no suman ganancia`}
+                <p className="text-xs text-brand-textMuted mb-1">
+                  Ganancia total
+                  <InfoTip
+                    text={`Ventas $${profit.ventas.toFixed(2)} − paquetes $${profit.cost.toFixed(2)}${
+                      profit.ventas - profit.revenue > 0.005 ? ` (sin contar $${(profit.ventas - profit.revenue).toFixed(2)} sin costo)` : ""
+                    }.`}
+                  />
                 </p>
+                <p className="text-2xl font-black text-brand-green break-words">${profit.gain.toFixed(2)}</p>
               </div>
               <div className="min-w-0 bg-brand-surfaceLight border border-brand-border rounded-xl p-4">
-                <p className="text-xs text-brand-textMuted mb-1">Porcentaje de ganancia</p>
+                <p className="text-xs text-brand-textMuted mb-1">
+                  Porcentaje de ganancia
+                  <InfoTip text={`Ganancia ÷ ventas: de cada $1 te quedan $${(profit.pct / 100).toFixed(2)}.`} />
+                </p>
                 <p className="text-2xl font-black" data-testid="total-pct">
                   {profit.pct.toFixed(1)}
                   <span className="text-sm font-semibold text-brand-textMuted">{SALES_PCT_LABEL}</span>
-                </p>
-                <p className="text-[10px] text-brand-textMuted break-words">
-                  ganancia total ÷ ventas confirmadas: de cada $1 que entra te quedan ${(profit.pct / 100).toFixed(2)}
                 </p>
               </div>
             </div>
@@ -349,8 +350,10 @@ export default function AdminDashboard() {
                 </div>
               </div>
               <div className="min-w-0">
-                <h3 className="text-xs font-bold mb-2">Ganancia mes a mes</h3>
-                <p className="text-[10px] text-brand-textMuted mb-2">Ganancia del mes en $ · {SALES_PCT_LABEL} del mes</p>
+                <h3 className="text-xs font-bold mb-2">
+                  Ganancia mes a mes
+                  <InfoTip text={`Ganancia del mes en $ y ${SALES_PCT_LABEL} del mes.`} />
+                </h3>
                 <div className="space-y-1.5">
                   {profit.months.map((m) => (
                     <div key={m.month}>
@@ -408,9 +411,7 @@ export default function AdminDashboard() {
             </div>
             {profit.unitsNoCost > 0 && (
               <div className="mt-4 text-[11px] text-brand-textMuted">
-                <p className="mb-2">
-                  {profit.unitsNoCost} unidades vendidas no tienen costo base cargado y no entran en este cálculo:
-                </p>
+                <p className="mb-2 text-brand-gold">{profit.unitsNoCost} unidades sin costo base:</p>
                 <div className="flex flex-wrap gap-1.5">
                   {profit.noCostList.map(([name, units]) => (
                     <span key={name} className="bg-brand-surfaceLight border border-brand-border rounded-md px-2 py-1">
@@ -473,9 +474,7 @@ export default function AdminDashboard() {
         >
           <h2 className="font-bold text-sm mb-4">Juegos más vendidos</h2>
           {stats.topProducts.length === 0 ? (
-            <p className="text-xs text-brand-textMuted">
-              Todavía no hay ventas confirmadas para mostrar un ranking.
-            </p>
+            <p className="text-xs text-brand-textMuted">Sin ventas confirmadas.</p>
           ) : (
             <div className="space-y-3">
               {stats.topProducts.map(([name, revenue], i) => {

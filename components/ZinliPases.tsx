@@ -12,6 +12,7 @@ import { dayKey, type Period } from "@/lib/netProfit";
 import { calcPase, parseUsd, resumenPagosZinli, resumenPases, type PagoZinli, type PaseZinli } from "@/lib/saldos";
 import { saldosWrite } from "@/lib/saldosStore";
 import { dateInputCls, fieldCls, fromLocalInput, inputCls, toLocalInput } from "./CambiosBsBinance";
+import InfoTip from "./InfoTip";
 
 const btn = "min-h-[44px] rounded-lg border border-brand-border px-3 whitespace-nowrap";
 const usd = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toFixed(2)}`;
@@ -128,7 +129,7 @@ function PaseForm({
       <label className={fieldCls}>
         Comisión de Binance por el retiro (opcional, USD)
         <input type="text" inputMode="decimal" placeholder="0" value={d.comision} onChange={(e) => setD({ ...d, comision: e.target.value })} className={inputCls} />
-        <span className="mt-1 block font-normal text-[11px]">Solo si Binance la cobró aparte. Si ya va dentro de lo enviado, déjala en 0.</span>
+        <span className="mt-1 block font-normal text-[11px]">Solo si la cobró aparte.</span>
       </label>
       <label className={fieldCls}>
         Número de operación o referencia (opcional)
@@ -151,15 +152,15 @@ function PaseForm({
               <span className="font-semibold text-white tabular-nums">${rec.toFixed(2)}</span>
             </div>
             <div className="flex flex-wrap justify-between gap-x-3">
-              <span className="text-brand-textMuted">Costo de pasar a Zinli</span>
+              <span className="text-brand-textMuted">
+                Costo de pasar a Zinli
+                <InfoTip text={`Enviados − recibidos${com ? " + comisión" : ""}; resta de la ganancia neta.`} />
+              </span>
               <span className={clsx("font-bold tabular-nums", costoCls(calc.costoUsd))}>{costoTxt(calc.costoUsd)}</span>
             </div>
-            <p className="pt-1 text-[11px] text-brand-textMuted break-words">
-              Costo = enviados − recibidos{com ? " + comisión de Binance" : ""}. Es lo que se quedó en el camino y resta de la ganancia neta.
-            </p>
           </div>
         ) : (
-          <span className="text-brand-textMuted">Escribe lo enviado y lo recibido para ver el costo.</span>
+          <span className="text-brand-textMuted">Costo —</span>
         )}
       </div>
 
@@ -268,21 +269,18 @@ export default function ZinliPases({
 
   return (
     <section className="min-w-0 bg-brand-surface border border-brand-border rounded-2xl p-4 sm:p-5 mb-6" data-testid="zinli">
-      <h2 className="font-bold text-sm mb-1">Pasar de Binance a Zinli</h2>
-      <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Anota cada pase. Binance baja en lo enviado (y la comisión de retiro), Zinli sube en lo recibido, y el costo de pasar a
-        Zinli resta de la ganancia neta en su propia línea. No lo anotes también como &quot;Binance: comisión&quot;.
-      </p>
-      {missingTables && (
-        <p className="mb-3 text-xs text-brand-gold break-words">Para guardar esto falta correr scripts/zinli.sql en Supabase.</p>
-      )}
+      <h2 className="font-bold text-sm mb-3">
+        Pasar de Binance a Zinli
+        <InfoTip text="Baja Binance, sube Zinli y el costo resta de la ganancia; no lo anotes también como comisión." />
+      </h2>
+      {missingTables && <p className="mb-3 text-xs text-brand-gold break-words">Falta correr scripts/zinli.sql en Supabase.</p>}
 
       <div className="mb-4 rounded-xl border border-brand-border bg-brand-surfaceLight p-3" data-testid="pases-resumen">
         <p className="mb-2 text-xs font-bold break-words">
           Pases {periodName}: {period.label} ({r.n})
         </p>
         {r.n === 0 ? (
-          <p className="text-xs text-brand-textMuted">Sin pases en este período.</p>
+          <p className="text-xs text-brand-textMuted">Sin pases.</p>
         ) : (
           <div className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
             <div className="min-w-0">
@@ -314,7 +312,7 @@ export default function ZinliPases({
       />
       <h3 className="mt-5 mb-2 text-xs font-bold">Pases anotados ({pases.length})</h3>
       {pases.length === 0 ? (
-        <p className="text-xs text-brand-textMuted">Todavía no hay pases anotados.</p>
+        <p className="text-xs text-brand-textMuted">Ninguno.</p>
       ) : (
         <div className="space-y-1.5">
           {pases.map((x) =>
@@ -362,16 +360,15 @@ export default function ZinliPases({
       )}
 
       {/* pagos con Zinli */}
-      <h2 className="mt-6 font-bold text-sm mb-1">Pagos con Zinli</h2>
-      <p className="text-[11px] text-brand-textMuted mb-3 break-words">
-        Dólares que salen de Zinli (Vercel, Supabase, proveedor…). Bajan tu saldo de Zinli pero no restan de la ganancia neta,
-        igual que los gastos fijos.
+      <h2 className="mt-6 font-bold text-sm mb-3">
+        Pagos con Zinli
+        <InfoTip text="Bajan tu saldo de Zinli pero no restan de la ganancia, igual que los gastos fijos." />
         {rp.n > 0 && (
-          <span className="block mt-1" data-testid="pagos-zinli-resumen">
+          <span className="block mt-1 text-[11px] font-normal text-brand-textMuted" data-testid="pagos-zinli-resumen">
             Pagos {periodName}: ${rp.total.toFixed(2)} ({rp.n})
           </span>
         )}
-      </p>
+      </h2>
       <PagoForm
         initial={emptyPago()}
         submitLabel="Agregar pago"
@@ -384,7 +381,7 @@ export default function ZinliPases({
       />
       <h3 className="mt-5 mb-2 text-xs font-bold">Pagos anotados ({pagos.length})</h3>
       {pagos.length === 0 ? (
-        <p className="text-xs text-brand-textMuted">Todavía no hay pagos con Zinli.</p>
+        <p className="text-xs text-brand-textMuted">Ninguno.</p>
       ) : (
         <div className="space-y-1.5">
           {pagos.map((x) =>

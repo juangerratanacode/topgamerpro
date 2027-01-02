@@ -11,6 +11,7 @@ import { useCurrency } from "@/lib/currencyStore";
 import { formatBs } from "@/lib/bolivares";
 import { estimarBinance, estimarBs, estimarZinli, parseBs, parseUsd, type Saldo } from "@/lib/saldos";
 import { saldosWrite, type useSaldos } from "@/lib/saldosStore";
+import InfoTip from "./InfoTip";
 
 type SaldosState = ReturnType<typeof useSaldos>;
 
@@ -54,13 +55,14 @@ function Cuenta({
   onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
-  const [showInfo, setShowInfo] = useState(false);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cambio = estimado !== null && saldo !== null && Math.abs(estimado - saldo.monto) >= 0.005;
   const diff = saldo && saldo.estimado !== null ? saldo.monto - saldo.estimado : null;
   const logo = LOGOS[cuenta];
+  // El número grande es el saldo de ahora: el último saldo real + lo que entró − lo que salió.
+  const actual = saldo ? (estimado ?? saldo.monto) : null;
 
   return (
     <div className="min-w-0 rounded-xl border border-brand-border bg-brand-surfaceLight p-4" data-testid={`saldo-${cuenta}`}>
@@ -83,34 +85,21 @@ function Cuenta({
       {saldo ? (
         <>
           <p className="mt-1 text-2xl sm:text-3xl font-black tabular-nums break-words" data-testid={`saldo-${cuenta}-monto`}>
-            {fmt(saldo.monto)}
+            {fmt(actual as number)}
           </p>
-          <p className="text-[11px] text-brand-textMuted break-words">Actualizado: {when(saldo.creado)}</p>
-          {estimado !== null && (
-            <p className="mt-1 text-xs text-brand-textMuted break-words" data-testid={`saldo-${cuenta}-estimado`}>
-              Estimado ahora: <span className="font-semibold">{fmt(estimado)}</span>
-              <button
-                type="button"
-                aria-label="¿Qué es el estimado?"
-                aria-expanded={showInfo}
-                onClick={() => setShowInfo((v) => !v)}
-                className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full border border-brand-textMuted align-middle text-[10px] font-bold leading-none hover:border-white hover:text-white"
-              >
-                i
-              </button>
-              {showInfo && (
-                <span className="mt-1 block rounded-lg border border-brand-border bg-brand-bg px-2 py-1 text-[11px]" data-testid={`saldo-${cuenta}-info`}>
-                  Estimado = tu último saldo + lo que entró − lo que salió desde entonces.
-                </span>
-              )}
-              {cambio && detalle ? <span className="block text-[11px]">{detalle}</span> : null}
-              {!cambio && <span className="block text-[11px]">Sin movimientos desde la última actualización.</span>}
-            </p>
-          )}
+          <p className="text-[11px] text-brand-textMuted break-words" data-testid={`saldo-${cuenta}-estimado`}>
+            {cambio ? `Último saldo real: ${fmt(saldo.monto)} · ${when(saldo.creado)}` : `Actualizado: ${when(saldo.creado)}`}
+            <InfoTip
+              label="¿Cómo se calcula?"
+              testId={`saldo-${cuenta}-info`}
+              text="Saldo = tu último saldo real + lo que entró − lo que salió desde entonces."
+            />
+            {cambio && detalle ? <span className="block">{detalle}</span> : null}
+          </p>
           {aviso && <p className="mt-1 text-[11px] text-brand-gold break-words">{aviso}</p>}
           {diff !== null && (
             <p className="mt-1 text-[11px] text-brand-textMuted break-words" data-testid={`saldo-${cuenta}-diff`}>
-              Al actualizar, el estimado era {fmt(saldo.estimado as number)}: diferencia{" "}
+              Diferencia al actualizar:{" "}
               <span className={clsx("font-semibold", Math.abs(diff) < 0.005 ? "" : diff > 0 ? "text-brand-green" : "text-red-400")}>
                 {diff > 0 ? "+" : ""}
                 {fmt(diff)}
@@ -120,7 +109,12 @@ function Cuenta({
         </>
       ) : (
         <>
-          <p className="mt-1 text-sm text-brand-textMuted">Todavía no escribiste este saldo.</p>
+          <p className="mt-1 text-sm text-brand-textMuted">Escribe tu saldo una vez y se moverá solo.</p>
+          {detalle && (
+            <p className="mt-1 text-[11px] text-brand-textMuted break-words" data-testid={`saldo-${cuenta}-pendiente`}>
+              Desde tu primer movimiento: {detalle}
+            </p>
+          )}
           {aviso && <p className="mt-1 text-[11px] text-brand-gold break-words">{aviso}</p>}
         </>
       )}
@@ -205,8 +199,14 @@ export default function SaldosCard({
   className?: string;
 }) {
   const { rates } = useCurrency();
-  const eBin = saldos.binance ? estimarBinance(saldos.binance, orders, saldos.cambios, registros, saldos.zinliPases) : null;
-  const eZin = saldos.zinli ? estimarZinli(saldos.zinli, saldos.zinliPases, saldos.zinliPagos) : null;
+  // Cuenta sin saldo escrito: se cuentan sus movimientos desde el primero (desde 0), solo
+  // para mostrarlos; no es un saldo. Al escribir el saldo real, manda ese.
+  const firstMove = (xs: { fechaHora?: string | null; creado: string }[]): Saldo | null =>
+    xs.length ? { id: "sin-saldo", monto: 0, estimado: null, creado: new Date(Math.min(...xs.map((x) => new Date(x.fechaHora ?? x.creado).getTime())) - 1).toISOString() } : null;
+  const binBase = saldos.binance ?? firstMove([...saldos.cambios, ...saldos.zinliPases]);
+  const zinBase = saldos.zinli ?? firstMove(saldos.zinliPases);
+  const eBin = binBase ? estimarBinance(binBase, orders, saldos.cambios, registros, saldos.zinliPases) : null;
+  const eZin = zinBase ? estimarZinli(zinBase, saldos.zinliPases, saldos.zinliPagos) : null;
   const eBs = saldos.bs ? estimarBs(saldos.bs, orders, saldos.cambios, rates.VES) : null;
 
   const detBin = eBin
@@ -244,7 +244,7 @@ export default function SaldosCard({
     >
       <h2 className="font-bold text-sm mb-3">Mis saldos</h2>
       {saldos.missingTables ? (
-        <p className="text-xs text-brand-gold break-words">Para guardar tus saldos falta correr scripts/saldos.sql en Supabase.</p>
+        <p className="text-xs text-brand-gold break-words">Falta correr scripts/saldos.sql en Supabase.</p>
       ) : saldos.error && !saldos.loaded ? null : (
         <>
           {saldos.error && <p className="mb-2 text-xs text-red-400 break-words">{saldos.error}</p>}
@@ -253,16 +253,16 @@ export default function SaldosCard({
               titulo="Binance (USD)"
               cuenta="binance"
               saldo={saldos.binance}
-              estimado={eBin ? eBin.estimado : null}
+              estimado={saldos.binance && eBin ? eBin.estimado : null}
               detalle={detBin}
               aviso={
                 eBin && eBin.pedidosSinCosto > 0
-                  ? `${eBin.pedidosSinCosto} ${eBin.pedidosSinCosto === 1 ? "pedido tiene" : "pedidos tienen"} paquetes sin costo cargado: no se pudieron restar.`
+                  ? `${eBin.pedidosSinCosto} ${eBin.pedidosSinCosto === 1 ? "pedido" : "pedidos"} sin costo: no restados.`
                   : null
               }
               fmt={usd}
               parse={parseUsd}
-              placeholder={eBin ? eBin.estimado.toFixed(2) : "0.00"}
+              placeholder={saldos.binance && eBin ? eBin.estimado.toFixed(2) : "0.00"}
               disabled={!saldos.loaded}
               onSaved={saldos.refresh}
             />
@@ -274,7 +274,7 @@ export default function SaldosCard({
               detalle={detBs}
               aviso={
                 eBs && eBs.aproximados > 0
-                  ? `${eBs.aproximados} ${eBs.aproximados === 1 ? "pago móvil no tiene" : "pagos móviles no tienen"} Bs guardado: se estimó con la tasa de hoy.`
+                  ? `${eBs.aproximados} sin Bs guardado: estimados con la tasa de hoy.`
                   : null
               }
               fmt={bsFmt}
@@ -287,12 +287,12 @@ export default function SaldosCard({
               titulo="Zinli (USD)"
               cuenta="zinli"
               saldo={saldos.zinli}
-              estimado={eZin ? eZin.estimado : null}
+              estimado={saldos.zinli && eZin ? eZin.estimado : null}
               detalle={detZin}
-              aviso={saldos.zinliMissing ? "Para guardar el saldo de Zinli falta correr scripts/zinli.sql en Supabase." : null}
+              aviso={saldos.zinliMissing ? "Falta correr scripts/zinli.sql en Supabase." : null}
               fmt={usd}
               parse={parseUsd}
-              placeholder={eZin ? eZin.estimado.toFixed(2) : "0.00"}
+              placeholder={saldos.zinli && eZin ? eZin.estimado.toFixed(2) : "0.00"}
               disabled={!saldos.loaded || saldos.zinliMissing}
               onSaved={saldos.refresh}
             />

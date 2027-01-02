@@ -123,6 +123,37 @@ export function resumenPagosZinli(pagos: PagoZinli[], desde: string, hasta: stri
   return { n, total };
 }
 
+// Momento de un cambio: su hora exacta, o cuándo se anotó (cambios viejos).
+const cambioTime = (c: CambioBs) => new Date(c.fechaHora ?? c.creado).getTime();
+
+// Tasa de la tienda para comparar un cambio: promedio ponderado (Bs ÷ $) de los pagos
+// móviles confirmados entre el cambio anterior y este. Si no hay cambio anterior (o no
+// hubo pagos móviles con Bs guardado en ese lapso), la tasa de Pago Móvil de hoy.
+export function tasaTienda(orders: StoredOrder[], cambios: CambioBs[], at: Date, rateHoy: number, excludeId?: string) {
+  const t = at.getTime();
+  let prev = -Infinity;
+  for (const c of cambios) {
+    if (c.id === excludeId) continue;
+    const ct = cambioTime(c);
+    if (ct < t && ct > prev) prev = ct;
+  }
+  if (prev === -Infinity) return { tasa: rateHoy, pedidos: 0, fuente: "hoy" as const };
+  let bs = 0;
+  let usd = 0;
+  let n = 0;
+  for (const o of orders) {
+    if (o.status !== "confirmado" || o.payment.method !== "pago_movil_manual") continue;
+    const ot = new Date(o.createdAt).getTime();
+    if (ot <= prev || ot > t) continue;
+    if (!(o.totalConverted != null && o.totalConverted > 0) || !(o.totalUsd > 0)) continue;
+    bs += Math.round(o.totalConverted);
+    usd += o.totalUsd;
+    n++;
+  }
+  if (usd <= 0) return { tasa: rateHoy, pedidos: 0, fuente: "hoy" as const };
+  return { tasa: Math.round((bs / usd) * 100) / 100, pedidos: n, fuente: "pedidos" as const };
+}
+
 // Lo que un cambio resta de la ganancia neta: costo del cambio + comisión del banco en $.
 // Cambios viejos (sin tasa del panel) no restan nada.
 export const cambioRestaUsd = (c: Pick<CambioBs, "costoCambioUsd" | "comisionUsd">) => (c.costoCambioUsd ?? 0) + (c.comisionUsd ?? 0);
