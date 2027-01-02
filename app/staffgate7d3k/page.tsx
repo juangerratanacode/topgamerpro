@@ -9,6 +9,8 @@ import { useStorefrontProducts } from "@/lib/adminStore";
 import AnimatedCounter from "@/components/AnimatedCounter";
 import { getItemPriceForMethod } from "@/lib/pricing";
 import { SALES_PCT_LABEL, salesPct } from "@/lib/profit";
+import { useGastos } from "@/lib/gastosStore";
+import { monthPeriod, netSummary, weekPeriod } from "@/lib/netProfit";
 
 const container = {
   hidden: {},
@@ -29,6 +31,7 @@ export default function AdminDashboard() {
   const { products } = useStorefrontProducts();
   const [totalReviews, setTotalReviews] = useState(0);
   const [openMonth, setOpenMonth] = useState<string | null>(null);
+  const gastos = useGastos();
 
   useEffect(() => {
     fetch("/api/reviews", { cache: "no-store" })
@@ -174,6 +177,14 @@ export default function AdminDashboard() {
     };
   }, [orders]);
 
+  const net = useMemo(() => {
+    const now = new Date();
+    return {
+      month: netSummary(orders, gastos.fijos, gastos.registros, monthPeriod(now)),
+      week: netSummary(orders, gastos.fijos, gastos.registros, weekPeriod(now)),
+    };
+  }, [orders, gastos.fijos, gastos.registros]);
+
   if (!hydrated) {
     return <div className="max-w-6xl mx-auto px-4 py-10 text-brand-textMuted">Cargando...</div>;
   }
@@ -217,6 +228,38 @@ export default function AdminDashboard() {
           href="/staffgate7d3k/clientes"
         />
       </motion.div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8" data-testid="net-cards">
+        {([
+          ["Ganancia neta del mes", net.month],
+          ["Ganancia neta de la semana", net.week],
+        ] as const).map(([label, s]) => (
+          <Link
+            key={label}
+            href="/staffgate7d3k/gastos"
+            className="min-w-0 bg-brand-surface border border-brand-border rounded-2xl p-5 hover:border-brand-primary transition-colors"
+          >
+            <p className="text-xs text-brand-textMuted mb-1 break-words">
+              {label} · {s.period.label}
+            </p>
+            <p className={`text-2xl font-black ${s.gananciaNeta >= 0 ? "text-brand-green" : "text-red-400"}`}>
+              {s.gananciaNeta < 0 ? "−" : ""}${Math.abs(s.gananciaNeta).toFixed(2)}
+            </p>
+            <p className="text-[11px] text-brand-textMuted break-words">
+              {s.ventas > 0 ? `${s.pct.toFixed(1)}${SALES_PCT_LABEL} · ` : ""}
+              ventas ${s.ventas.toFixed(2)} − paquetes ${s.costoPaquetes.toFixed(2)} − gastos $
+              {(s.gastosFijos + s.comisiones + s.otrosGastos).toFixed(2)}
+            </p>
+            {gastos.missingTables && (
+              <p className="mt-1 text-[11px] text-brand-gold">Sin gastos todavía: falta correr scripts/gastos.sql.</p>
+            )}
+            {s.paquetesSinCosto > 0 && (
+              <p className="mt-1 text-[11px] text-brand-gold">Puede estar inflada: {s.paquetesSinCosto} paquetes sin costo.</p>
+            )}
+            <p className="mt-2 text-xs font-semibold text-brand-primary">Ver gastos →</p>
+          </Link>
+        ))}
+      </div>
 
       <motion.div
         initial={{ opacity: 0, y: 16 }}

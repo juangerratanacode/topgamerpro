@@ -10,6 +10,7 @@ const TABS = [
   { href: "/staffgate7d3k/catalogo", label: "Catálogo" },
   { href: "/staffgate7d3k/banners", label: "Portadas" },
   { href: "/staffgate7d3k/pedidos", label: "Pedidos" },
+  { href: "/staffgate7d3k/gastos", label: "Gastos" },
   { href: "/staffgate7d3k/clientes", label: "Clientes" },
   { href: "/staffgate7d3k/usuarios", label: "Usuarios" },
   { href: "/staffgate7d3k/comentarios", label: "Comentarios" },
